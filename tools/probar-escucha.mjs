@@ -149,6 +149,7 @@ await prueba('carga la aleya, panel de traducción y palabras con árabe, transl
   const n = await p.locator('.pal').count(); assert.equal(n, 4);
   const c = await p.evaluate(() => { const e = document.querySelector('.pal'); return ['.ar', '.tr', '.es'].map(s => e.querySelector(s).getBoundingClientRect().top); });
   assert.ok(c[0] < c[1] && c[1] < c[2], 'orden vertical árabe < transliteración < significado: ' + c);
+  assert.equal(await p.evaluate(() => getComputedStyle(document.querySelector('.pal .tr')).color), 'rgb(143, 216, 176)', 'transliteración en verde menta (distinta del amarillo de las palabras guardadas)');
   const textos = await p.evaluate(() => [...document.querySelectorAll('.pal')].map(e => [e.querySelector('.ar').textContent, e.querySelector('.tr').textContent, e.querySelector('.es').textContent]));
   assert.ok(textos.every(t => /[؀-ۿ]/.test(t[0]) && /[a-zā]/i.test(t[1]) && t[2].length > 1), JSON.stringify(textos));
   assert.deepEqual(p.errores, []); await p.ctx.close();
