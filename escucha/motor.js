@@ -14,6 +14,8 @@ export const MODOS = {
   RECITACION: 'recitacion',
   GUARDADAS: 'recitacion-guardadas' // traducción → recitación con el significado de cada palabra guardada dicho justo antes de ella
 };
+// Fundido de salida (ms) al cortar la recitación en mitad del audio (palabras sueltas y tramos): evita que se oiga el inicio de la palabra siguiente.
+const FUNDIDO_CORTE_MS = 70;
 export const ESTADOS = ['inactivo', 'cargando', 'reproduciendo', 'pausado', 'terminado', 'error'];
 
 export const PREFS_MOTOR = {
@@ -176,7 +178,7 @@ export function crearMotor({ controlador, obtenerAleya, total, alEvento = () => 
       case 'palabra': {
         const c = d.clips[paso.i];
         emitir({ tipo: 'palabra', palabra: { desde: paso.i, hasta: paso.i + 1 } });
-        return controlador.reproducirClip({ url: d.urlAudio, urlsAlt: d.urlsAlt, desdeMs: c.ini, hastaMs: c.fin, velocidad: m.prefs.velocidad });
+        return controlador.reproducirClip({ url: d.urlAudio, urlsAlt: d.urlsAlt, desdeMs: c.ini, hastaMs: c.fin, velocidad: m.prefs.velocidad, fundidoMs: FUNDIDO_CORTE_MS });
       }
       case 'significado':
         emitir({ tipo: 'palabra', palabra: { desde: paso.i, hasta: paso.i + 1 } });
@@ -193,7 +195,7 @@ export function crearMotor({ controlador, obtenerAleya, total, alEvento = () => 
           if (k !== ultima) { ultima = k; emitir({ tipo: 'palabra', palabra: a }); }
         };
         if (paso.tipo === 'recitacion') emitir({ tipo: 'palabra', palabra: null });
-        const r = await controlador.reproducirClip({ url: d.urlAudio, urlsAlt: d.urlsAlt, desdeMs: paso.desdeMs ?? 0, hastaMs: paso.hastaMs ?? null, velocidad: m.prefs.velocidad, alTiempo: rangos ? alTiempo : null });
+        const r = await controlador.reproducirClip({ url: d.urlAudio, urlsAlt: d.urlsAlt, desdeMs: paso.desdeMs ?? 0, hastaMs: paso.hastaMs ?? null, velocidad: m.prefs.velocidad, alTiempo: rangos ? alTiempo : null, fundidoMs: paso.hastaMs != null ? FUNDIDO_CORTE_MS : 0 });
         return r;
       }
       default: return 'ok';

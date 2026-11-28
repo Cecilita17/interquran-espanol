@@ -49,8 +49,10 @@ completa (en el modo 2, el recorrido palabra por palabra). **Cada modo guarda su
 * Una aleya es «fiable» para palabra por palabra sólo si hay exactamente un segmento por palabra, en orden, sin
   solapes ni tiempos inválidos (`segmentos.js`). Si no, se **desactiva palabra por palabra en esa aleya** y se informa; se
   reproduce la recitación completa auténtica (con resaltado por rangos si las marcas cubren todo en orden).
-* Cada clip termina en el inicio de la palabra siguiente o, como mucho, `COLA_MS` (250 ms) después de su fin real, para no
-  cortar la pronunciación. La última palabra incluye esa misma cola.
+* Cada palabra suelta (o cada corte de la recitación en una palabra guardada) termina en su **fin real** marcado por Quran.com. Sólo se añade una
+  cola de hasta `COLA_MS` (250 ms) cuando hay una pausa de verdad detrás —y nunca en los 60 ms previos a la palabra siguiente— o si es la última
+  de la aleya: entre palabras recitadas seguidas el sonido de la siguiente empieza un poco antes de su marca y se colaría. Además, todo corte en mitad del
+  audio lleva un **fundido de salida de 70 ms** para atenuar cualquier resto.
 * La **recitación completa** de la aleya sólo se oye en grabaciones auténticas; nunca TTS. Por pedido expreso, la palabra árabe suelta del palabra por palabra usa por defecto una voz neuronal árabe (`ar-SA-HamedNeural` / `ar-SA-ZariyahNeural`): es una pronunciación didáctica del árabe estándar, **no sigue el tajwīd**, y por eso sólo se usa para palabras aisladas. Con esa voz el palabra por palabra funciona en todas las aleyas (no depende de marcas de tiempo).
 
 Cobertura medida con `node tools/verificar-segmentos.mjs` (noviembre de 2026): Alafasy 6.187/6.236 aleyas fiables

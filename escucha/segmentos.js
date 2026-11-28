@@ -3,9 +3,12 @@
 // base 0, «hasta» exclusivo; tiempos relativos al audio de ESA aleya y de ESE recitador).
 // Este módulo sólo VALIDA y deriva datos de marcas reales: nunca inventa ni reparte tiempos.
 
-// Silencio real posterior a una palabra que se conserva al reproducirla sola, para no
-// cortar la pronunciación final. Nunca se extiende más allá del inicio de la palabra siguiente.
+// Cola de silencio/resonancia que se conserva tras una palabra SÓLO si de verdad hay una pausa detrás (o es la última de la
+// aleya). Entre palabras que se recitan seguidas no se añade nada: el sonido de la palabra siguiente empieza un poco ANTES de su
+// marca de inicio y se colaría al reproducir la palabra sola o al cortar la recitación en ella.
 export const COLA_MS = 250;
+// Margen de seguridad antes de la palabra siguiente cuando sí hay pausa: las marcas de inicio no son exactas al milisegundo.
+export const MARGEN_SIGUIENTE_MS = 60;
 
 const esEntero = n => Number.isInteger(n);
 
@@ -37,7 +40,8 @@ export function evaluarSegmentos(crudo, nPalabras) {
   if (segs.length !== nPalabras) return { fiable: false, rangos, porPalabra: null, motivo: 'las marcas agrupan varias palabras' };
   const porPalabra = segs.map((s, i) => {
     const sig = segs[i + 1];
-    const fin = sig ? Math.min(sig.ini, s.fin + COLA_MS) : s.fin + COLA_MS;
+    // Fin real de la palabra; la cola sólo se usa si hay pausa detrás y nunca llega a los últimos MARGEN_SIGUIENTE_MS antes de la siguiente.
+    const fin = sig ? Math.min(s.fin + COLA_MS, sig.ini - MARGEN_SIGUIENTE_MS) : s.fin + COLA_MS;
     return { ini: s.ini, fin: Math.max(fin, s.fin) };
   });
   return { fiable: true, rangos, porPalabra, motivo: '' };

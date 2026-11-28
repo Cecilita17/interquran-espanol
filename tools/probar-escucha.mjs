@@ -106,7 +106,7 @@ const INIT = () => {
 };
 const MUESTREO = () => {
   window.__m = []; window.__pl = []; const a = window.__escucha.controlador.elemento; a.addEventListener('playing', () => window.__pl.push({ t: a.currentTime * 1000, u: a.getAttribute('data-url') || '' }));
-  setInterval(() => { const act = [...document.querySelectorAll('.pal')].findIndex(e => e.classList.contains('activa')); window.__m.push({ t: a.currentTime * 1000, r: a.playbackRate, p: a.paused, u: a.getAttribute('data-origen') || a.getAttribute('data-url') || '', act, n: document.querySelectorAll('.pal.activa').length, st: window.__escucha.motor.estado, at: performance.now() }); }, 20);
+  setInterval(() => { const act = [...document.querySelectorAll('.pal')].findIndex(e => e.classList.contains('activa')); window.__m.push({ t: a.currentTime * 1000, r: a.playbackRate, v: a.volume, p: a.paused, u: a.getAttribute('data-origen') || a.getAttribute('data-url') || '', act, n: document.querySelectorAll('.pal.activa').length, st: window.__escucha.motor.estado, at: performance.now() }); }, 20);
 };
 
 let servidor;
@@ -586,18 +586,20 @@ await prueba('modo «recitación con mis palabras»: traducción → recitación
   peticiones.tts.length = 0; peticiones.ttsGlosa.length = 0; peticiones.ttsAr.length = 0;
   const p = await pagina({ preparar: () => { if (!localStorage.getItem('qwords')) localStorage.setItem('qwords', JSON.stringify({ '1:1:3': { sura: 1, aleya: 1, pos: 3, ar: 'x' }, '1:3:1': { sura: 1, aleya: 3, pos: 1, ar: 'z' } })); } });
   await modo(p, 'recitacion-guardadas'); await ajustes(p, { autoavance: false });
-  assert.deepEqual(await p.evaluate(() => window.__escucha.motor.plan.filter(x => x.tipo !== 'pausa').map(x => x.tipo + (x.i ?? '') + (x.desdeMs !== undefined ? `[${x.desdeMs}-${x.hastaMs ?? ''}]` : ''))), ['traduccion', 'tramo[0-830]', 'significado2', 'tramo[560-]'], 'recita hasta el final de la palabra 3 (830 ms), dice el significado y vuelve a empezar en ella (560 ms)');
+  assert.deepEqual(await p.evaluate(() => window.__escucha.motor.plan.filter(x => x.tipo !== 'pausa').map(x => x.tipo + (x.i ?? '') + (x.desdeMs !== undefined ? `[${x.desdeMs}-${x.hastaMs ?? ''}]` : ''))), ['traduccion', 'tramo[0-820]', 'significado2', 'tramo[560-]'], 'recita hasta el final REAL de la palabra 3 (820 ms, sin cola que arrastre la palabra siguiente), dice el significado y vuelve a empezar en ella (560 ms)');
   await p.evaluate(() => window.__escucha.motor.actualizarPrefs({ pausaMs: 100, pausaPalabraMs: 100 }));
   await p.click('#play'); await esperarEstado(p, 'terminado', 30000);
   const corridas = []; for (const x of await muestras(p)) {
     if (x.p) continue;
     const k = /tts-glosa\?.*w=(\d)/.exec(x.u) ? 's' + /w=(\d)/.exec(x.u)[1] : x.u.includes('/api/tts?') ? 'trad' : /001001/.test(x.u) ? 'recit' : x.u === 'silencio' ? null : x.u;
     if (!k) continue; const u = corridas.at(-1);
-    if (u && u.k === k) { u.t0 = Math.min(u.t0, x.t); u.t1 = Math.max(u.t1, x.t); u.acts.add(x.act); } else corridas.push({ k, t0: x.t, t1: x.t, acts: new Set([x.act]) });
+    if (u && u.k === k) { u.t0 = Math.min(u.t0, x.t); u.t1 = Math.max(u.t1, x.t); u.acts.add(x.act); u.vmin = Math.min(u.vmin, x.v); } else corridas.push({ k, t0: x.t, t1: x.t, acts: new Set([x.act]), vmin: x.v, v0: x.v });
   }
   assert.deepEqual(corridas.map(c => c.k), ['trad', 'recit', 's3', 'recit'], 'traducción → recitación → significado → recitación');
   const [, a, g, b] = corridas;
-  assert.ok(a.t0 < 120 && a.t1 >= 760 && a.t1 <= 900, `la primera recitación llega hasta el FINAL de la palabra 3 (830 ms): ${a.t0.toFixed(0)}–${a.t1.toFixed(0)}`);
+  assert.ok(a.vmin < 0.75, `fundido de salida al cortar la recitación (volumen mínimo ${a.vmin})`); assert.equal(b.v0, 1, 'la recitación se reanuda a volumen completo'); assert.equal(b.vmin, 1, 'sin fundido al final de la aleya (no hay corte)'); assert.equal(g.vmin, 1);
+  assert.equal(await p.evaluate(() => window.__escucha.controlador.elemento.volume), 1, 'el volumen queda restaurado');
+  assert.ok(a.t0 < 120 && a.t1 >= 740 && a.t1 <= 870, `la primera recitación llega hasta el FINAL de la palabra 3 (820 ms): ${a.t0.toFixed(0)}–${a.t1.toFixed(0)}`);
   assert.deepEqual([...a.acts].filter(x => x >= 0).sort(), [0, 1, 2], 'sincronía: palabras 1, 2 y la guardada (3) resaltadas; la guardada se pronuncia completa');
   assert.deepEqual([...g.acts], [2], 'mientras suena el significado está resaltada la palabra guardada');
   assert.ok(b.t0 >= 460 && b.t0 <= 700, `la recitación vuelve a la palabra guardada (560 ms): ${b.t0.toFixed(0)}`); assert.ok(b.t1 >= 1000, 'y llega hasta el final de la aleya');

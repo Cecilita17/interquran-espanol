@@ -38,7 +38,7 @@ export function crearControlador({ elemento = new Audio(), sintesis = globalThis
 
   // Reproduce [desdeMs, hastaMs) de una grabación. hastaMs null = hasta el final. Prueba las URL
   // alternativas del MISMO recitador si la primera falla.
-  function reproducirClip({ url, urlsAlt = [], desdeMs = 0, hastaMs = null, velocidad: v, alTiempo = null, origen = null, rapido = false }) {
+  function reproducirClip({ url, urlsAlt = [], desdeMs = 0, hastaMs = null, velocidad: v, alTiempo = null, origen = null, rapido = false, fundidoMs = 0 }) {
     cancelar();
     if (origen) el.setAttribute('data-origen', origen); else el.removeAttribute('data-origen'); // URL «lógica» (la real puede ser un blob)
     if (v) velocidad = v;
@@ -47,18 +47,22 @@ export function crearControlador({ elemento = new Audio(), sintesis = globalThis
       actual = op;
       const urls = [url, ...urlsAlt].filter(Boolean);
       const fin = Number.isFinite(hastaMs) ? hastaMs / 1000 : null;
+      const fundido = fin != null ? Math.min(fundidoMs, Math.max(0, (hastaMs - desdeMs) / 3)) : 0; // en clips muy cortos el fundido no puede ocupar casi todo el clip
       const vigila = () => {
         if (op.hecho || op.pausado) return;
         if (alTiempo) alTiempo(el.currentTime * 1000);
         if (fin != null) {
-          const falta = fin - el.currentTime;
+          const falta = fin - el.currentTime, restante = falta * 1000 / velocidad;
           if (falta <= 0.005) { el.pause(); if (alTiempo) alTiempo(fin * 1000); return terminar(op, 'ok'); }
-          op.temporizador = ms.set(vigila, dentroDe(falta * 1000 / velocidad - 8, 4, 250));
+          // Fundido de salida en el corte: atenúa cualquier resto de la palabra siguiente que quede justo antes del final marcado.
+          if (fundido && restante < fundido) { try { el.volume = Math.max(0, Math.min(1, restante / fundido)); } catch (e) {} }
+          op.temporizador = ms.set(vigila, fundido && restante < fundido + 20 ? 12 : dentroDe(restante - (fundido ? fundido + 4 : 8), 4, 250));
         }
       };
       const bucleVisual = () => { if (op.hecho || op.pausado || !alTiempo) return; alTiempo(el.currentTime * 1000); op.raf = requestAnimationFrame(bucleVisual); };
       op.arrancarVigilancia = () => { op.pausado = false; op.iniciado = true; vigila(); if (alTiempo && typeof requestAnimationFrame === 'function') op.raf = requestAnimationFrame(bucleVisual); };
-      op.limpiar = () => { ms.clear(op.temporizador); if (op.raf && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(op.raf); el.removeEventListener('ended', alFinal); el.removeEventListener('error', alError); };
+      try { el.volume = 1; } catch (e) {}
+      op.limpiar = () => { try { el.volume = 1; } catch (e) {} ms.clear(op.temporizador); if (op.raf && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(op.raf); el.removeEventListener('ended', alFinal); el.removeEventListener('error', alError); };
       const alFinal = () => { if (alTiempo) alTiempo(el.duration * 1000); terminar(op, 'ok'); };
       // Los fallos de carga los gestiona intentar() (con URL alternativas); aquí sólo los de mitad de reproducción.
       const alError = () => { if (op.iniciado && !op.hecho) terminar(op, 'error'); };

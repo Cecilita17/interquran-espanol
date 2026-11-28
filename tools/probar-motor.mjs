@@ -58,9 +58,9 @@ test('plan: sin audio de recitación no se inventa nada', () => {
 test('segmentos: validación estricta', () => {
   const ok = [[0, 1, 60, 610], [1, 2, 620, 1310], [2, 3, 1320, 2450]];
   const e = evaluarSegmentos(ok, 3);
-  assert.ok(e.fiable); assert.equal(e.porPalabra[0].fin, 610 + 10); // llega hasta la siguiente palabra: 620 < 610 + COLA
-  assert.ok(e.porPalabra[0].fin <= 620);
-  assert.equal(e.porPalabra[2].fin, 2450 + COLA_MS);
+  assert.ok(e.fiable);
+  assert.equal(e.porPalabra[0].fin, 610, 'palabras seguidas: se corta en el fin real, sin cola que arrastre la palabra siguiente');
+  assert.equal(e.porPalabra[2].fin, 2450 + COLA_MS, 'la última palabra sí conserva su cola');
   assert.ok(!evaluarSegmentos(ok, 4).fiable);                       // faltan palabras
   assert.ok(!evaluarSegmentos([[0, 2, 0, 500], [2, 3, 510, 900]], 3).fiable); // agrupa
   assert.ok(evaluarSegmentos([[0, 2, 0, 500], [2, 3, 510, 900]], 3).rangos);   // pero sirve para resaltar
@@ -70,9 +70,13 @@ test('segmentos: validación estricta', () => {
   assert.ok(!evaluarSegmentos(null, 3).fiable);
   assert.ok(!evaluarSegmentos([[0, 1, 'a', 3]], 1).fiable);
 });
-test('segmentos: la cola nunca invade la palabra siguiente', () => {
-  const e = evaluarSegmentos([[0, 1, 0, 100], [1, 2, 150, 400]], 2);
-  assert.equal(e.porPalabra[0].fin, 150);
+test('segmentos: el fin de cada palabra no arrastra la siguiente (sólo hay cola si hay pausa de verdad)', () => {
+  const fin = (gap, extra = 0) => evaluarSegmentos([[0, 1, 0, 100], [1, 2, 100 + gap, 400 + gap + extra]], 2).porPalabra[0].fin;
+  assert.equal(fin(10), 100, 'sin pausa (10 ms): fin real');
+  assert.equal(fin(50), 100, 'pausa corta (50 ms, menos que el margen): fin real');
+  assert.equal(fin(200), 100 + 140, 'pausa de 200 ms: cola hasta 60 ms antes de la siguiente');
+  assert.equal(fin(400), 100 + COLA_MS, 'pausa larga: cola completa');
+  for (const g of [0, 10, 30, 80, 150, 200, 400, 1000]) { const f = fin(g); assert.ok(f >= 100 && f <= 100 + g - (g > 60 ? 60 : g), `gap ${g}: fin ${f} no invade la siguiente`); }
 });
 test('segmentos: palabra activa según marcas reales', () => {
   const r = evaluarSegmentos([[0, 1, 100, 500], [1, 2, 600, 900]], 2).rangos;
