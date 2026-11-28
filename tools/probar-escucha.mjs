@@ -299,6 +299,8 @@ await prueba('ritmo por modo: ajustar uno no cambia los demás (la pausa del cl�
   const ajustar = (id, v) => p.evaluate(([i, x]) => { const r = document.getElementById(i); r.value = x; r.dispatchEvent(new Event('change')); }, [id, v]);
   await modo(p, 'traduccion-recitacion'); await p.click('#ajustesBtn');
   assert.equal(await p.evaluate(() => document.getElementById('pausaPal').closest('.ajuste').hidden), true, 'el modo clásico no muestra ajustes de palabras');
+  assert.equal(await p.evaluate(() => getComputedStyle(document.getElementById('pausaPal').closest('.ajuste')).display), 'none', 'y de verdad no se ven (display calculado)');
+  assert.equal(await p.evaluate(() => getComputedStyle(document.querySelector('[data-pref="soloGuardadas"]').closest('.ajuste')).display), 'none', '«sólo guardadas» sólo se ve en Combinada');
   assert.equal(await p.evaluate(() => document.getElementById('velTrad').closest('.ajuste').hidden), false);
   assert.equal(await p.evaluate(() => document.getElementById('pausa').value), '700');
   await ajustar('pausa', 1200); await ajustar('velTrad', 0.9);
@@ -612,6 +614,9 @@ await prueba('modo «recitación con mis palabras»: aparece en la lista y en el
   await p.click('[data-modo="recitacion-guardadas"]');
   const vis = id => p.evaluate(i => !document.getElementById(i).closest('.ajuste').hidden, id);
   assert.equal(await vis('pausaPal'), true); assert.match(await p.textContent('#pausaPalTxt'), /alrededor del significado/); assert.equal(await vis('velTrad'), true); assert.equal(await vis('repPalabraV'), false);
+  const visible = sel => p.evaluate(q => { const e = document.querySelector(q).closest('.ajuste'); return getComputedStyle(e).display !== 'none'; }, sel);
+  assert.equal(await visible('#pausaPal'), true); assert.equal(await visible('#repPalabraV'), false, 'repeticiones por palabra no se ven en este modo'); assert.equal(await visible('[data-pref="soloGuardadas"]'), false, '«sólo guardadas» no se ve en este modo');
+  await p.click('[data-modo="combinada"]'); assert.equal(await visible('[data-pref="soloGuardadas"]'), true, 'y sí en Combinada'); assert.equal(await visible('#repPalabraV'), true); await p.click('[data-modo="recitacion-guardadas"]');
   assert.equal(await p.evaluate(() => document.getElementById('pausa').value), '500', 'ritmo propio del modo');
   await p.click('#ajustes [data-cerrar]');
   await p.evaluate(() => window.__escucha.motor.actualizarPrefs({ autoavance: false }));

@@ -2,6 +2,7 @@
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html,body{height:100%;margin:0;overflow:hidden;overscroll-behavior:none}
 body{background:#061f18;color:var(--tinta);font:15px/1.4 'DM Sans',system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;-webkit-user-select:none;user-select:none}
+[hidden]{display:none!important} /* si no, `.ajuste{display:flex}` anula el atributo hidden y se verían las opciones de otros modos */
 button,select,input{font:inherit;color:inherit}
 button{border:0;background:none;cursor:pointer;padding:0}
 
