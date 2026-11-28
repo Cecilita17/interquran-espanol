@@ -174,13 +174,17 @@ await prueba('modo 4 (sólo recitación): el resaltado sigue el reloj real del a
   await p.click('#play'); await esperarEstado(p, 'terminado');
   const m = (await muestras(p)).filter(s => /Alafasy|001001/.test(s.u) && !s.p && s.act >= 0);
   assert.ok(m.length > 10, 'muestras: ' + m.length);
-  let malas = 0;
+  let malas = 0, evaluadas = 0;
+  const fronteras = Array.from({ length: 5 }, (_, k) => [INI + k * SALTO, INI + k * SALTO + PAL_MS]).flat();
   for (const s of m) {
-    const esperado = Math.floor((s.t - INI) / SALTO), enHueco = (s.t - INI) % SALTO > PAL_MS;
+    const esperado = Math.floor((s.t - INI) / SALTO);
     if (s.t < INI || esperado > 3) continue;
-    if (s.act !== esperado && !(enHueco && s.act === esperado) && Math.abs(s.act - esperado) > 0) malas++;
+    // Un cuadro de pantalla (≈16 ms) de retraso al cambiar de palabra es legítimo: sólo se exige exactitud fuera de ±60 ms de cada frontera.
+    if (fronteras.some(f => Math.abs(s.t - f) < 60)) continue;
+    evaluadas++; if (s.act !== esperado) malas++;
   }
-  assert.ok(malas <= 2, 'muestras desincronizadas: ' + malas + '/' + m.length);
+  assert.ok(evaluadas > 15, 'muestras evaluadas: ' + evaluadas);
+  assert.equal(malas, 0, `muestras desincronizadas fuera de las fronteras: ${malas}/${evaluadas}`);
   const vistas = [...new Set(m.map(s => s.act))]; assert.deepEqual(vistas, [0, 1, 2, 3]);
   assert.equal(await p.locator('.pal.activa').count(), 0, 'sin resaltado al terminar');
   assert.deepEqual(p.errores, []); await p.ctx.close();
