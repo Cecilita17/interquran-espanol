@@ -277,7 +277,7 @@ await prueba('ritmo: el palabra por palabra no espera a la red (precarga), usa l
 await prueba('ritmo por modo: valores por defecto distintos y migración de lo que ya estaba ajustado', async () => {
   let p = await pagina();                                      // instalación nueva: modo combinada
   assert.equal(await p.evaluate(() => window.__escucha.motor.prefs.pausaMs), 150);
-  assert.deepEqual(await p.evaluate(() => Object.fromEntries(Object.entries(window.__escucha.prefs.ritmo).map(([m, r]) => [m, r.pausaMs]))), { 'traduccion-recitacion': 700, recitacion: 700, palabra: 150, combinada: 150 });
+  assert.deepEqual(await p.evaluate(() => Object.fromEntries(Object.entries(window.__escucha.prefs.ritmo).map(([m, r]) => [m, r.pausaMs]))), { 'traduccion-recitacion': 700, recitacion: 700, palabra: 150, combinada: 150, 'recitacion-guardadas': 500 });
   await p.ctx.close();
   // Preferencias de una versión anterior (ritmo único): lo ajustado pasa a los modos palabra por palabra y combinada; los clásicos recuperan 0,7 s.
   p = await pagina({ preparar: `localStorage.setItem('qescucha-prefs', JSON.stringify({ pausaMs: 0, pausaPalabraMs: 300, velocidadPalabras: 1.5, repAleya: 2, modo: 'traduccion-recitacion', version: 2 }))` });
@@ -573,6 +573,55 @@ await prueba('la última aleya usada se comparte con el lector en ambos sentidos
   assert.match(await p.textContent('#tituloSura'), /Al-Ikhlas/);
   await p.click('#suraBtn'); await p.click('[data-sura="1"]'); await p.waitForFunction(() => /Al-Fatiha/.test(document.getElementById('tituloSura').textContent) && window.__escucha.motor.estado === 'pausado');
   assert.equal(await p.evaluate(() => window.__escucha.motor.aleya), 0);
+  await p.ctx.close();
+});
+
+await prueba('modo «recitación con mis palabras»: traducción → recitación que se detiene antes de cada palabra amarilla, dice su significado y sigue en esa palabra', async () => {
+  peticiones.tts.length = 0; peticiones.ttsGlosa.length = 0; peticiones.ttsAr.length = 0;
+  const p = await pagina({ preparar: () => { if (!localStorage.getItem('qwords')) localStorage.setItem('qwords', JSON.stringify({ '1:1:3': { sura: 1, aleya: 1, pos: 3, ar: 'x' }, '1:3:1': { sura: 1, aleya: 3, pos: 1, ar: 'z' } })); } });
+  await modo(p, 'recitacion-guardadas'); await ajustes(p, { autoavance: false });
+  assert.deepEqual(await p.evaluate(() => window.__escucha.motor.plan.filter(x => x.tipo !== 'pausa').map(x => x.tipo + (x.i ?? '') + (x.desdeMs !== undefined ? `[${x.desdeMs}-${x.hastaMs ?? ''}]` : ''))), ['traduccion', 'tramo[0-560]', 'significado2', 'tramo[560-]'], 'cortes en las marcas reales (la palabra 3 empieza en 560 ms)');
+  await p.evaluate(() => window.__escucha.motor.actualizarPrefs({ pausaMs: 100, pausaPalabraMs: 100 }));
+  await p.click('#play'); await esperarEstado(p, 'terminado', 30000);
+  const corridas = []; for (const x of await muestras(p)) {
+    if (x.p) continue;
+    const k = /tts-glosa\?.*w=(\d)/.exec(x.u) ? 's' + /w=(\d)/.exec(x.u)[1] : x.u.includes('/api/tts?') ? 'trad' : /001001/.test(x.u) ? 'recit' : x.u === 'silencio' ? null : x.u;
+    if (!k) continue; const u = corridas.at(-1);
+    if (u && u.k === k) { u.t0 = Math.min(u.t0, x.t); u.t1 = Math.max(u.t1, x.t); u.acts.add(x.act); } else corridas.push({ k, t0: x.t, t1: x.t, acts: new Set([x.act]) });
+  }
+  assert.deepEqual(corridas.map(c => c.k), ['trad', 'recit', 's3', 'recit'], 'traducción → recitación → significado → recitación');
+  const [, a, g, b] = corridas;
+  assert.ok(a.t0 < 120 && a.t1 >= 500 && a.t1 <= 640, `la primera recitación va de 0 a la marca de la palabra 3 (560 ms): ${a.t0.toFixed(0)}–${a.t1.toFixed(0)}`);
+  assert.deepEqual([...a.acts].filter(x => x >= 0).sort(), [0, 1], 'sincronía: palabras 1 y 2 resaltadas');
+  assert.deepEqual([...g.acts], [2], 'mientras suena el significado está resaltada la palabra guardada');
+  assert.ok(b.t0 >= 460 && b.t0 <= 800, `la recitación se reanuda en la palabra guardada: ${b.t0.toFixed(0)}`); assert.ok(b.t1 >= 1000, 'y llega hasta el final de la aleya');
+  assert.deepEqual([...b.acts].filter(x => x >= 0).sort(), [2, 3]);
+  // (la secuencia anterior ya prueba que no suena la voz árabe sintética: la palabra que se oye es la recitada)
+  // Aleya sin palabras guardadas (1:2) y aleya sin segmentación fiable (1:3 con Alafasy): se recita completa y se avisa
+  await p.evaluate(() => window.__escucha.motor.irA(1)); await p.waitForFunction(() => window.__escucha.motor.aleya === 1 && window.__escucha.motor.estado === 'pausado');
+  assert.match(await p.textContent('#aviso'), /Sin palabras guardadas/); assert.deepEqual(await p.evaluate(() => window.__escucha.motor.plan.map(x => x.tipo).filter(t => t !== 'pausa')), ['traduccion', 'recitacion']);
+  await p.evaluate(() => window.__escucha.motor.irA(2)); await p.waitForFunction(() => window.__escucha.motor.aleya === 2 && window.__escucha.motor.estado === 'pausado');
+  assert.match(await p.textContent('#aviso'), /segmentación fiable/); assert.deepEqual(await p.evaluate(() => window.__escucha.motor.plan.map(x => x.tipo).filter(t => t !== 'pausa')), ['traduccion', 'recitacion']);
+  assert.deepEqual(p.errores, []); await p.ctx.close();
+});
+
+await prueba('modo «recitación con mis palabras»: aparece en la lista y en el ciclo, ritmo propio y re-plan al guardar palabras en pausa', async () => {
+  const p = await pagina({ preparar: () => { if (!localStorage.getItem('qwords')) localStorage.setItem('qwords', JSON.stringify({ '1:1:3': { sura: 1, aleya: 1, pos: 3, ar: 'x' } })); } });
+  await p.click('#ajustesBtn');
+  assert.equal(await p.locator('#modos [data-modo]').count(), 5); assert.match(await p.textContent('[data-modo="recitacion-guardadas"]'), /Recitación con mis palabras/);
+  await p.click('[data-modo="recitacion-guardadas"]');
+  const vis = id => p.evaluate(i => !document.getElementById(i).closest('.ajuste').hidden, id);
+  assert.equal(await vis('pausaPal'), true); assert.match(await p.textContent('#pausaPalTxt'), /alrededor del significado/); assert.equal(await vis('velTrad'), true); assert.equal(await vis('repPalabraV'), false);
+  assert.equal(await p.evaluate(() => document.getElementById('pausa').value), '500', 'ritmo propio del modo');
+  await p.click('#ajustes [data-cerrar]');
+  await p.evaluate(() => window.__escucha.motor.actualizarPrefs({ autoavance: false }));
+  const sig = () => p.evaluate(() => window.__escucha.motor.plan.filter(x => x.tipo === 'significado').map(x => x.i).join());
+  assert.equal(await sig(), '2');
+  await p.click('.pal >> nth=0'); await p.waitForFunction(() => window.__escucha.motor.plan.filter(x => x.tipo === 'significado').map(x => x.i).join() === '0,2');   // guardar en pausa → se rehace el plan
+  await p.click('.pal >> nth=2'); await p.waitForFunction(() => window.__escucha.motor.plan.filter(x => x.tipo === 'significado').map(x => x.i).join() === '0');
+  // El botón de modo recorre los 5 modos y vuelve al inicial
+  const vistos = []; for (let i = 0; i < 5; i++) { vistos.push(await p.evaluate(() => window.__escucha.prefs.modo)); await p.click('#modoBtn'); }
+  assert.equal(new Set(vistos).size, 5); assert.equal(await p.evaluate(() => window.__escucha.prefs.modo), vistos[0]);
   await p.ctx.close();
 });
 

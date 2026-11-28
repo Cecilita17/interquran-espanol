@@ -28,7 +28,8 @@ const RITMO_BASE = {
   [MODOS.TRADUCCION_RECITACION]: { ...RITMO_COMUN, pausaMs: 700 },   // clásico: traducción → pausa cómoda → recitación
   [MODOS.RECITACION]: { ...RITMO_COMUN, pausaMs: 700 },
   [MODOS.PALABRA]: { ...RITMO_COMUN, pausaMs: 150 },
-  [MODOS.COMBINADA]: { ...RITMO_COMUN, pausaMs: 150 }
+  [MODOS.COMBINADA]: { ...RITMO_COMUN, pausaMs: 150 },
+  [MODOS.GUARDADAS]: { ...RITMO_COMUN, pausaMs: 500 }                 // pausa tras la traducción; pausaPalabraMs = silencio alrededor del significado
 };
 const RITMO_CLAVES = Object.keys(RITMO_COMUN).concat('pausaMs');
 const fusionarRitmo = guardado => Object.fromEntries(Object.entries(RITMO_BASE).map(([m, base]) => [m, { ...base, ...((guardado && guardado[m]) || {}) }]));
@@ -55,6 +56,7 @@ const MODOS_INFO = [
   [MODOS.TRADUCCION_RECITACION, 'Traducción + recitación', 'Primero la traducción en español y después la recitación completa.'],
   [MODOS.PALABRA, 'Palabra por palabra', 'Cada palabra: primero su significado en español y luego la palabra en árabe.'],
   [MODOS.COMBINADA, 'Combinada', 'Traducción, palabra por palabra y recitación completa.'],
+  [MODOS.GUARDADAS, 'Recitación con mis palabras', 'Traducción y recitación; antes de cada palabra guardada en amarillo se dice su significado y la recitación sigue en esa palabra.'],
   [MODOS.RECITACION, 'Sólo recitación', 'La recitación con las palabras resaltadas en sincronía.']
 ];
 
@@ -125,7 +127,7 @@ function tocarPalabra(el) {
   el.classList.toggle('guardada', guardada); el.setAttribute('aria-pressed', String(guardada));
   mostrarAviso(guardada ? 'Palabra guardada' : 'Palabra quitada de las guardadas', true);
   // Con «sólo guardadas», el plan depende de lo guardado: en pausa se rehace al instante; sonando, se aplica la próxima vez que se cargue la aleya.
-  if (prefs.soloGuardadas && prefs.modo === MODOS.COMBINADA && motor && motor.estado !== 'reproduciendo') motor.recargarDatos();
+  if (((prefs.soloGuardadas && prefs.modo === MODOS.COMBINADA) || prefs.modo === MODOS.GUARDADAS) && motor && motor.estado !== 'reproduciendo') motor.recargarDatos();
 }
 $('palabras').addEventListener('click', e => { const el = e.target.closest('.pal'); if (el && !getSelection().toString()) tocarPalabra(el); });
 $('palabras').addEventListener('keydown', e => { const el = e.target.closest('.pal'); if (el && (e.key === 'Enter' || e.code === 'Space')) { e.preventDefault(); e.stopPropagation(); tocarPalabra(el); } });
@@ -170,6 +172,7 @@ function etiquetaPaso(p, de, n) {
   switch (p.tipo) {
     case 'traduccion': return 'Traducción';
     case 'palabra': case 'palabraVoz': return `Palabra ${p.i + 1}/${n}`;
+    case 'tramo': return 'Recitación';
     case 'significado': return `Significado ${p.i + 1}/${n}`;
     case 'recitacion': return p.de > 1 ? `Recitación ${p.rep}/${p.de}` : 'Recitación';
     default: return 'Pausa';
@@ -284,7 +287,7 @@ $('anterior').onclick = () => motor?.anterior();
 $('siguiente').onclick = () => motor?.siguiente();
 $('repetir').onclick = () => { const ciclo = [1, 2, 3, 5, 10]; aplicarRitmo({ repAleya: ciclo[(ciclo.indexOf(ritmoActual().repAleya) + 1) % ciclo.length] }); };
 $('suraBtn').onclick = () => abrirHoja('selector');
-$('modoBtn').onclick = () => { const i = MODOS_INFO.findIndex(m => m[0] === prefs.modo); aplicar({ modo: MODOS_INFO[(i + 1) % 4][0] }); mostrarAviso(MODOS_INFO.find(m => m[0] === prefs.modo)[1], true); };
+$('modoBtn').onclick = () => { const i = MODOS_INFO.findIndex(m => m[0] === prefs.modo); aplicar({ modo: MODOS_INFO[(i + 1) % MODOS_INFO.length][0] }); mostrarAviso(MODOS_INFO.find(m => m[0] === prefs.modo)[1], true); };
 $('ajustesBtn').onclick = () => abrirHoja('ajustes');
 document.addEventListener('keydown', e => {
   if (e.target.closest('input,select,textarea')) return;
@@ -316,7 +319,9 @@ function pintarAjustes() {
   const r = ritmoActual();
   $('ritmoModo').textContent = MODOS_INFO.find(m => m[0] === prefs.modo)?.[1] || '';
   document.querySelectorAll('#ajustes [data-modos]').forEach(el => { el.hidden = !el.dataset.modos.split(' ').includes(prefs.modo); });
-  $('pausaTxt').textContent = { [MODOS.TRADUCCION_RECITACION]: 'Pausa entre la traducción y la recitación', [MODOS.RECITACION]: 'Pausa entre repeticiones' }[prefs.modo] || 'Pausa entre bloques (traducción, palabras, recitación)';
+  $('pausaTxt').textContent = { [MODOS.TRADUCCION_RECITACION]: 'Pausa entre la traducción y la recitación', [MODOS.GUARDADAS]: 'Pausa entre la traducción y la recitación', [MODOS.RECITACION]: 'Pausa entre repeticiones' }[prefs.modo] || 'Pausa entre bloques (traducción, palabras, recitación)';
+  $('pausaPalTxt').textContent = prefs.modo === MODOS.GUARDADAS ? 'Silencio alrededor del significado' : 'Pausa entre palabras';
+  $('velPalTxt').textContent = prefs.modo === MODOS.GUARDADAS ? 'Velocidad del significado' : 'Velocidad del significado y de la palabra árabe';
   $('repPalabraV').textContent = r.repPalabra; $('repAleyaV').textContent = r.repAleya;
   const seg = ms => (ms / 1000).toLocaleString('es', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' s', x = v => Number(v).toLocaleString('es', { minimumFractionDigits: 1, maximumFractionDigits: 2 }) + '×';
   $('pausa').value = r.pausaMs; $('pausaV').textContent = seg(r.pausaMs);

@@ -11,7 +11,8 @@ export const MODOS = {
   TRADUCCION_RECITACION: 'traduccion-recitacion',
   PALABRA: 'palabra',
   COMBINADA: 'combinada',
-  RECITACION: 'recitacion'
+  RECITACION: 'recitacion',
+  GUARDADAS: 'recitacion-guardadas' // traducción → recitación con el significado de cada palabra guardada dicho justo antes de ella
 };
 export const ESTADOS = ['inactivo', 'cargando', 'reproduciendo', 'pausado', 'terminado', 'error'];
 
@@ -31,6 +32,29 @@ export const PREFS_MOTOR = {
   velocidad: 1
 };
 
+// Modo «recitación con palabras guardadas»: la recitación auténtica se parte en tramos justo en el inicio de cada palabra
+// guardada (marca real de Quran.com); antes de cada una se dice su significado y la recitación se reanuda en esa palabra.
+// Devuelve una función (rep, de) que produce los pasos de UNA pasada; o null si no se puede intercalar
+// (sin palabras guardadas con significado o sin segmentación fiable) y entonces se recita la aleya completa.
+function tramosConGuardadas(aleya, p, avisos) {
+  const guardadas = [...new Set(aleya.guardadas || [])].filter(i => Number.isInteger(i) && i >= 0 && i < aleya.nPalabras).sort((a, b) => a - b);
+  if (!guardadas.length) { avisos.push('Sin palabras guardadas en esta aleya: se recita completa.'); return null; }
+  if (!aleya.palabrasFiables || !aleya.clips) { avisos.push('Esta aleya no tiene una segmentación fiable para este recitador: se recita completa, sin intercalar las palabras guardadas.'); return null; }
+  const marcadas = p.glosas ? guardadas.filter(i => String(aleya.significados?.[i] || '').trim()) : [];
+  if (!marcadas.length) return null;
+  return (rep, de) => {
+    const pasos = [];
+    let desde = 0;
+    for (const i of marcadas) {
+      const hasta = aleya.clips[i].ini;
+      if (hasta - desde >= 120) { pasos.push({ tipo: 'tramo', desdeMs: desde, hastaMs: hasta, rep, de, primero: !pasos.length && rep === 1 }); desde = hasta; }
+      pasos.push({ tipo: 'pausa', ms: p.pausaPalabraMs, corta: true }, { tipo: 'significado', i }, { tipo: 'pausa', ms: p.pausaPalabraMs, corta: true });
+    }
+    pasos.push({ tipo: 'tramo', desdeMs: desde, hastaMs: null, rep, de, primero: !pasos.some(x => x.tipo === 'tramo') && rep === 1 });
+    return pasos.filter((x, k, a) => !(x.tipo === 'pausa' && (!(x.ms > 0) || k === 0 || a[k - 1]?.tipo === 'pausa')));
+  };
+}
+
 // Aleya esperada por construirPlan:
 //   { nPalabras, traduccionDisponible, palabrasFiables (hay clips por palabra con marcas reales),
 //     palabrasVoz (hay voz neuronal árabe por palabra), recitacionDisponible }
@@ -42,7 +66,7 @@ export function construirPlan(aleya, prefs) {
   const quitarPausaFinal = () => { while (pasos.length && pasos[pasos.length - 1].tipo === 'pausa') pasos.pop(); };
   const rep = n => Math.max(1, Math.min(10, Math.floor(Number(n)) || 1));
 
-  const quiereTraduccion = (p.modo === MODOS.TRADUCCION_RECITACION || p.modo === MODOS.COMBINADA) && p.traduccion;
+  const quiereTraduccion = (p.modo === MODOS.TRADUCCION_RECITACION || p.modo === MODOS.COMBINADA || p.modo === MODOS.GUARDADAS) && p.traduccion;
   let quierePalabras = p.modo === MODOS.PALABRA || p.modo === MODOS.COMBINADA;
   const quiereRecitacion = p.modo !== MODOS.PALABRA;
 
@@ -89,7 +113,12 @@ export function construirPlan(aleya, prefs) {
     if (aleya.recitacionDisponible === false) avisos.push('Audio de recitación no disponible para esta aleya.');
     else {
       const veces = p.modo === MODOS.PALABRA ? 1 : rep(p.repAleya);
-      for (let r = 0; r < veces; r++) { pasos.push({ tipo: 'recitacion', rep: r + 1, de: veces }); if (r < veces - 1) pausa(); }
+      const tramos = p.modo === MODOS.GUARDADAS ? tramosConGuardadas(aleya, p, avisos) : null;
+      for (let r = 0; r < veces; r++) {
+        if (!tramos) pasos.push({ tipo: 'recitacion', rep: r + 1, de: veces });
+        else pasos.push(...tramos(r + 1, veces));
+        if (r < veces - 1) pausa();
+      }
     }
   }
   quitarPausaFinal();
@@ -152,7 +181,7 @@ export function crearMotor({ controlador, obtenerAleya, total, alEvento = () => 
         // Voz neuronal precargada (sin esperas ni arranque lento); si no hay, voz del dispositivo.
         if (d.urlsSignificado?.[paso.i]) return controlador.hablar({ clave: d.clave + ':s' + (paso.i + 1), texto: d.significados[paso.i], url: d.urlsSignificado[paso.i], lang: 'es-ES', velocidad: m.prefs.velocidadPalabras });
         return controlador.hablarLocal({ texto: d.significados[paso.i], velocidad: m.prefs.velocidadPalabras });
-      case 'recitacion': {
+      case 'recitacion': case 'tramo': {
         const rangos = d.rangos;
         let ultima = '';
         const alTiempo = t => {
@@ -161,8 +190,8 @@ export function crearMotor({ controlador, obtenerAleya, total, alEvento = () => 
           const k = a ? a.desde + ':' + a.hasta : '';
           if (k !== ultima) { ultima = k; emitir({ tipo: 'palabra', palabra: a }); }
         };
-        emitir({ tipo: 'palabra', palabra: null });
-        const r = await controlador.reproducirClip({ url: d.urlAudio, urlsAlt: d.urlsAlt, desdeMs: 0, hastaMs: null, velocidad: m.prefs.velocidad, alTiempo: rangos ? alTiempo : null });
+        if (paso.tipo === 'recitacion') emitir({ tipo: 'palabra', palabra: null });
+        const r = await controlador.reproducirClip({ url: d.urlAudio, urlsAlt: d.urlsAlt, desdeMs: paso.desdeMs ?? 0, hastaMs: paso.hastaMs ?? null, velocidad: m.prefs.velocidad, alTiempo: rangos ? alTiempo : null });
         return r;
       }
       default: return 'ok';
@@ -229,7 +258,7 @@ export function crearMotor({ controlador, obtenerAleya, total, alEvento = () => 
       const paso = m.plan[m.paso];
       emitir({ tipo: 'paso', paso, indice: m.paso, de: m.plan.length });
       precargar();
-      if (paso.tipo === 'recitacion' && paso.rep === 1) precargarSiguiente(gen);
+      if ((paso.tipo === 'recitacion' && paso.rep === 1) || (paso.tipo === 'tramo' && paso.primero)) precargarSiguiente(gen);
       const r = await ejecutar(paso, gen);
       if (gen !== m.gen) return; // cancelado o reemplazado: este bucle ya no manda
       if (r === 'bloqueado') {
