@@ -15,21 +15,38 @@ const escribir = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); }
 const valorLector = (k, ok, d) => { try { const v = localStorage.getItem(k); return ok(v) ? v : d; } catch (e) { return d; } }; // sólo LEE la voz/traducción que el lector ya usa, como valor inicial
 
 const PREFS_BASE = {
-  modo: MODOS.COMBINADA, recitador: 'alafasy', repPalabra: 1, repAleya: 1, pausaMs: 150, pausaPalabraMs: 150, velocidadPalabras: 1.2, autoavance: true, velocidad: 1,
+  modo: MODOS.COMBINADA, recitador: 'alafasy', autoavance: true,
   translit: true, glosas: true, traduccion: true, resaltado: true, fondoOn: true,
   fuentePalabra: 'voz', vozArabe: VOCES_AR[0],
   fondo: 'noche', dim: 45, blur: 0,
   voz: valorLector('qvoice', v => v && VOCES.includes(v), 'es-ES-ElviraNeural'),
   edicion: valorLector('qtrans', v => v === 'es.garcia', 'es.cortes') === 'es.garcia' ? 'garcia' : 'cortes'
 };
+// Ritmo (repeticiones, pausas y velocidades) PROPIO de cada modo: lo que se ajuste en uno no cambia los demás.
+const RITMO_COMUN = { repPalabra: 1, repAleya: 1, pausaPalabraMs: 150, velocidadPalabras: 1.2, velocidadTraduccion: 1, velocidad: 1 };
+const RITMO_BASE = {
+  [MODOS.TRADUCCION_RECITACION]: { ...RITMO_COMUN, pausaMs: 700 },   // clásico: traducción → pausa cómoda → recitación
+  [MODOS.RECITACION]: { ...RITMO_COMUN, pausaMs: 700 },
+  [MODOS.PALABRA]: { ...RITMO_COMUN, pausaMs: 150 },
+  [MODOS.COMBINADA]: { ...RITMO_COMUN, pausaMs: 150 }
+};
+const RITMO_CLAVES = Object.keys(RITMO_COMUN).concat('pausaMs');
+const fusionarRitmo = guardado => Object.fromEntries(Object.entries(RITMO_BASE).map(([m, base]) => [m, { ...base, ...((guardado && guardado[m]) || {}) }]));
 let prefs = leer(CLAVE_PREFS, PREFS_BASE);
-// Migración de valores por defecto anteriores: quien nunca cambió la pausa entre bloques (0,6 s o 0,4 s de versiones previas)
-// pasa al valor nuevo; cualquier otro valor elegido por la persona se respeta.
-const VERSION_PREFS = 2;
+// Migración (versión 3): antes el ritmo era único y compartido por los cuatro modos. Lo que la persona había ajustado
+// se conserva en los modos palabra por palabra y combinada (para los que se ajustó); los modos clásicos recuperan su ritmo cómodo.
+const VERSION_PREFS = 3;
 if (prefs.version !== VERSION_PREFS) {
-  if (prefs.pausaMs === 600 || prefs.pausaMs === 400) prefs.pausaMs = PREFS_BASE.pausaMs;
+  const viejo = Object.fromEntries(RITMO_CLAVES.filter(k => typeof prefs[k] === 'number').map(k => [k, prefs[k]]));
+  if (viejo.pausaMs === 600 || viejo.pausaMs === 400) viejo.pausaMs = RITMO_BASE[MODOS.PALABRA].pausaMs;   // valores por defecto de versiones anteriores
+  prefs.ritmo = fusionarRitmo(prefs.ritmo);
+  for (const m of [MODOS.PALABRA, MODOS.COMBINADA]) Object.assign(prefs.ritmo[m], viejo);
+  for (const m of [MODOS.TRADUCCION_RECITACION, MODOS.RECITACION]) for (const k of ['repAleya', 'repPalabra', 'velocidad']) if (k in viejo) prefs.ritmo[m][k] = viejo[k];
+  for (const k of RITMO_CLAVES) delete prefs[k];
   prefs.version = VERSION_PREFS; try { localStorage.getItem(CLAVE_PREFS) !== null && localStorage.setItem(CLAVE_PREFS, JSON.stringify(prefs)); } catch (e) {}
 }
+prefs.ritmo = fusionarRitmo(prefs.ritmo);
+const ritmoActual = () => prefs.ritmo[prefs.modo] || prefs.ritmo[MODOS.COMBINADA];
 let progreso = leer(CLAVE_PROGRESO, { ultima: null, oidas: {} });
 const guardarPrefs = () => escribir(CLAVE_PREFS, prefs);
 const guardarProgreso = () => escribir(CLAVE_PROGRESO, progreso);
@@ -133,11 +150,11 @@ function pintarPrefsVisibles() {
   document.body.classList.toggle('sin-resaltado', !prefs.resaltado);
   $('palabras').classList.toggle('sin-tr', !prefs.translit);
   $('palabras').classList.toggle('sin-es', !prefs.glosas);
-  $('repetirN').textContent = prefs.repAleya + '×';
+  $('repetirN').textContent = ritmoActual().repAleya + '×';
 }
 
 // ---- Motor ---------------------------------------------------------------------------------------
-function motorPrefs() { const { modo, repPalabra, repAleya, pausaMs, pausaPalabraMs, velocidadPalabras, autoavance, traduccion, glosas, velocidad, fuentePalabra } = prefs; return { modo, repPalabra, repAleya, pausaMs, pausaPalabraMs, velocidadPalabras, autoavance, traduccion, glosas, velocidad, fuentePalabra }; }
+function motorPrefs() { const { modo, autoavance, traduccion, glosas, fuentePalabra } = prefs; return { ...ritmoActual(), modo, autoavance, traduccion, glosas, fuentePalabra }; }
 
 function alEvento(ev) {
   switch (ev.tipo) {
@@ -217,7 +234,7 @@ const alternarGesto = () => { if (motor?.estado !== 'reproduciendo') controlador
 $('play').onclick = alternarGesto;
 $('anterior').onclick = () => motor?.anterior();
 $('siguiente').onclick = () => motor?.siguiente();
-$('repetir').onclick = () => { const ciclo = [1, 2, 3, 5, 10]; aplicar({ repAleya: ciclo[(ciclo.indexOf(prefs.repAleya) + 1) % ciclo.length] }); };
+$('repetir').onclick = () => { const ciclo = [1, 2, 3, 5, 10]; aplicarRitmo({ repAleya: ciclo[(ciclo.indexOf(ritmoActual().repAleya) + 1) % ciclo.length] }); };
 $('suraBtn').onclick = () => abrirHoja('selector');
 $('modoBtn').onclick = () => { const i = MODOS_INFO.findIndex(m => m[0] === prefs.modo); aplicar({ modo: MODOS_INFO[(i + 1) % 4][0] }); mostrarAviso(MODOS_INFO.find(m => m[0] === prefs.modo)[1], true); };
 $('ajustesBtn').onclick = () => abrirHoja('ajustes');
@@ -241,16 +258,24 @@ function aplicar(cambio) {
   else if (cambio.traduccion === true && datosActual) $('traduccion').textContent = datosActual.traduccion || 'Traducción no disponible.';
 }
 
+// Cambia SÓLO el ritmo del modo actual.
+function aplicarRitmo(cambio) { aplicar({ ritmo: { ...prefs.ritmo, [prefs.modo]: { ...ritmoActual(), ...cambio } } }); }
+
 // ---- Hoja de configuración -----------------------------------------------------------------------------------------
 function pintarAjustes() {
   $('modos').innerHTML = MODOS_INFO.map(([id, n, d]) => `<button class="modo" role="radio" aria-checked="${prefs.modo === id}" data-modo="${id}"><b>${n}</b><small>${d}</small></button>`).join('');
   $('recitadores').innerHTML = RECITADORES.map(r => `<button class="chip" role="radio" aria-checked="${prefs.recitador === r.id}" data-rec="${r.id}">${esc(r.nombre)}</button>`).join('');
-  $('repPalabraV').textContent = prefs.repPalabra; $('repAleyaV').textContent = prefs.repAleya;
-  const seg = ms => (ms / 1000).toLocaleString('es', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' s';
-  $('pausa').value = prefs.pausaMs; $('pausaV').textContent = seg(prefs.pausaMs);
-  $('pausaPal').value = prefs.pausaPalabraMs; $('pausaPalV').textContent = seg(prefs.pausaPalabraMs);
-  $('velPal').value = prefs.velocidadPalabras; $('velPalV').textContent = prefs.velocidadPalabras.toLocaleString('es', { minimumFractionDigits: 1 }) + '×';
-  $('vel').value = prefs.velocidad; $('velV').textContent = prefs.velocidad + '×';
+  const r = ritmoActual();
+  $('ritmoModo').textContent = MODOS_INFO.find(m => m[0] === prefs.modo)?.[1] || '';
+  document.querySelectorAll('#ajustes [data-modos]').forEach(el => { el.hidden = !el.dataset.modos.split(' ').includes(prefs.modo); });
+  $('pausaTxt').textContent = { [MODOS.TRADUCCION_RECITACION]: 'Pausa entre la traducción y la recitación', [MODOS.RECITACION]: 'Pausa entre repeticiones' }[prefs.modo] || 'Pausa entre bloques (traducción, palabras, recitación)';
+  $('repPalabraV').textContent = r.repPalabra; $('repAleyaV').textContent = r.repAleya;
+  const seg = ms => (ms / 1000).toLocaleString('es', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' s', x = v => Number(v).toLocaleString('es', { minimumFractionDigits: 1, maximumFractionDigits: 2 }) + '×';
+  $('pausa').value = r.pausaMs; $('pausaV').textContent = seg(r.pausaMs);
+  $('pausaPal').value = r.pausaPalabraMs; $('pausaPalV').textContent = seg(r.pausaPalabraMs);
+  $('velPal').value = r.velocidadPalabras; $('velPalV').textContent = x(r.velocidadPalabras);
+  $('velTrad').value = r.velocidadTraduccion; $('velTradV').textContent = x(r.velocidadTraduccion);
+  $('vel').value = r.velocidad; $('velV').textContent = x(r.velocidad);
   document.querySelectorAll('[data-pref]').forEach(c => c.checked = !!prefs[c.dataset.pref]);
   $('fondos').innerHTML = FONDOS.map(f => `<button class="fondo-op" role="radio" aria-checked="${prefs.fondo === f.id}" data-fondo="${f.id}" style="background-image:${f.css().replace(/"/g, '&quot;')}"><span>${f.nombre}</span></button>`).join('')
     + (urlFondoPropio ? `<button class="fondo-op" role="radio" aria-checked="${prefs.fondo === FONDO_PROPIO}" data-fondo="${FONDO_PROPIO}" style="background-image:url('${urlFondoPropio}')"><span>Mi imagen</span></button>` : '');
@@ -266,15 +291,16 @@ $('ajustes').addEventListener('click', e => {
   if (t.dataset.modo) aplicar({ modo: t.dataset.modo });
   else if (t.dataset.rec) aplicar({ recitador: t.dataset.rec });
   else if (t.dataset.fondo) aplicar({ fondo: t.dataset.fondo });
-  else if (t.dataset.paso) { const k = t.dataset.paso, max = k === 'repPalabra' ? 5 : 10; aplicar({ [k]: Math.max(1, Math.min(max, prefs[k] + Number(t.dataset.d))) }); }
+  else if (t.dataset.paso) { const k = t.dataset.paso, max = k === 'repPalabra' ? 5 : 10; aplicarRitmo({ [k]: Math.max(1, Math.min(max, ritmoActual()[k] + Number(t.dataset.d))) }); }
 });
 document.querySelectorAll('[data-pref]').forEach(c => c.addEventListener('change', () => aplicar({ [c.dataset.pref]: c.checked })));
 // Las pausas cambian el plan (reinician la aleya): se aplican al soltar el control, no en cada paso del arrastre.
-const segTxt = ms => (ms / 1000).toLocaleString('es', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' s';
-$('pausa').oninput = e => { $('pausaV').textContent = segTxt(e.target.value); }; $('pausa').onchange = e => aplicar({ pausaMs: Number(e.target.value) });
-$('pausaPal').oninput = e => { $('pausaPalV').textContent = segTxt(e.target.value); }; $('pausaPal').onchange = e => aplicar({ pausaPalabraMs: Number(e.target.value) });
-$('velPal').oninput = e => { $('velPalV').textContent = Number(e.target.value).toLocaleString('es', { minimumFractionDigits: 1 }) + '×'; }; $('velPal').onchange = e => aplicar({ velocidadPalabras: Number(e.target.value) });
-$('vel').oninput = e => aplicar({ velocidad: Number(e.target.value) });
+const segTxt = ms => (ms / 1000).toLocaleString('es', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' s', xTxt = v => Number(v).toLocaleString('es', { minimumFractionDigits: 1, maximumFractionDigits: 2 }) + '×';
+$('pausa').oninput = e => { $('pausaV').textContent = segTxt(e.target.value); }; $('pausa').onchange = e => aplicarRitmo({ pausaMs: Number(e.target.value) });
+$('pausaPal').oninput = e => { $('pausaPalV').textContent = segTxt(e.target.value); }; $('pausaPal').onchange = e => aplicarRitmo({ pausaPalabraMs: Number(e.target.value) });
+$('velPal').oninput = e => { $('velPalV').textContent = xTxt(e.target.value); }; $('velPal').onchange = e => aplicarRitmo({ velocidadPalabras: Number(e.target.value) });
+$('velTrad').oninput = e => { $('velTradV').textContent = xTxt(e.target.value); }; $('velTrad').onchange = e => aplicarRitmo({ velocidadTraduccion: Number(e.target.value) });
+$('vel').oninput = e => { $('velV').textContent = xTxt(e.target.value); }; $('vel').onchange = e => aplicarRitmo({ velocidad: Number(e.target.value) });
 $('dim').oninput = e => aplicar({ dim: Number(e.target.value) });
 $('blur').oninput = e => aplicar({ blur: Number(e.target.value) });
 $('voz').onchange = e => aplicar({ voz: e.target.value });

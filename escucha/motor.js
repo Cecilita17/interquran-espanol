@@ -22,6 +22,7 @@ export const PREFS_MOTOR = {
   pausaMs: 150,       // silencio entre bloques (traducción → palabras → recitación, repeticiones)
   pausaPalabraMs: 150, // silencio dentro del palabra por palabra (entre una palabra y la siguiente)
   velocidadPalabras: 1.2, // ritmo del significado hablado y de la palabra árabe (no de la recitación)
+  velocidadTraduccion: 1, // ritmo de la traducción hablada
   autoavance: true,
   traduccion: true,   // «traducción natural»: voz y panel
   glosas: true,       // significado en español de cada palabra: voz y texto
@@ -130,7 +131,7 @@ export function crearMotor({ controlador, obtenerAleya, total, alEvento = () => 
       case 'pausa': return esperar(paso.ms);
       case 'traduccion':
         emitir({ tipo: 'palabra', palabra: null });
-        return controlador.hablar({ clave: d.clave, texto: d.traduccion, url: d.urlTraduccion });
+        return controlador.hablar({ clave: d.clave, texto: d.traduccion, url: d.urlTraduccion, velocidad: m.prefs.velocidadTraduccion });
       case 'palabraVoz':
         emitir({ tipo: 'palabra', palabra: { desde: paso.i, hasta: paso.i + 1 } });
         return controlador.hablar({ clave: d.clave + ':' + (paso.i + 1), texto: d.palabras?.[paso.i]?.ar || '', url: d.urlsPalabra[paso.i], lang: 'ar-SA', velocidad: m.prefs.velocidadPalabras });
