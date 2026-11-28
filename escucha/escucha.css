@@ -33,6 +33,8 @@ body.sin-trad #panelTrad{display:none}
 /* Palabras: el contenedor es RTL → la primera palabra queda a la derecha y las filas fluyen hacia la izquierda */
 #palabras{display:flex;flex-wrap:wrap;justify-content:center;align-content:flex-start;gap:10px 8px;direction:rtl}
 .pal{display:flex;flex-direction:column;align-items:center;gap:2px;min-width:64px;max-width:46%;padding:9px 10px 8px;border-radius:16px;border:1.5px solid transparent;background:rgba(255,255,255,.04);transition:background .15s,border-color .15s,box-shadow .15s,transform .15s;direction:ltr;text-align:center}
+.pal{cursor:pointer}
+.pal.guardada .ar{color:#ffdf87}
 .pal .ar{font-family:var(--ar);font-size:34px;line-height:1.55;direction:rtl;unicode-bidi:isolate;color:#fff;white-space:nowrap}
 .pal .tr{font-size:13px;color:var(--oro2);font-style:italic;unicode-bidi:isolate;overflow-wrap:anywhere}
 .pal .es{font-size:14px;color:var(--tinta);overflow-wrap:anywhere;line-height:1.25}

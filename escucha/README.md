@@ -60,7 +60,7 @@ Cobertura medida con `node tools/verificar-segmentos.mjs` (noviembre de 2026): A
 `localStorage`: `qescucha-prefs` y `qescucha-progreso` (última aleya y aleyas escuchadas por sura). Son independientes de
 la posición del lector (`qpositions`, `qposition`), que esta pantalla nunca toca (sólo lee `qvoice` y `qtrans` como valores
 iniciales). **Única excepción, a propósito:** una aleya escuchada hasta el final (terminó su plan) se añade también a `qread`
-(`{sura: [índices base 0]}`, el mismo formato del lector) para que cuente como leída en el contador del lector. El fondo propio va a IndexedDB (`qescucha`).
+(`{sura: [índices base 0]}`, el mismo formato del lector) para que cuente como leída en el contador del lector. La otra excepción son las **palabras guardadas**: tocar una palabra la guarda (en amarillo) en el mismo registro `qwords` y con el mismo formato que usa el lector, así que se comparten entre ambos modos. El fondo propio va a IndexedDB (`qescucha`).
 
 ## Segundo plano y Android
 

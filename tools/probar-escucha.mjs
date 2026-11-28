@@ -483,6 +483,38 @@ await prueba('las aleyas escuchadas hasta el final cuentan como leídas en el le
   await p.ctx.close();
 });
 
+await prueba('tocar una palabra la guarda en amarillo (mismo registro y formato que el lector) y la quita al volver a tocar', async () => {
+  const p = await pagina({ url: '/escucha.html?s=1&a=1', preparar: () => { if (!localStorage.getItem('qwords')) localStorage.setItem('qwords', JSON.stringify({ '1:1:3': { sura: 1, aleya: 1, pos: 3, ar: 'x' } })); } });
+  const color = i => p.evaluate(i => getComputedStyle(document.querySelectorAll('.pal')[i].querySelector('.ar')).color, i);
+  assert.ok(await p.evaluate(() => document.querySelectorAll('.pal')[2].classList.contains('guardada')), 'una palabra guardada antes (p. ej. desde el lector) aparece guardada');
+  assert.equal(await color(2), 'rgb(255, 223, 135)'); assert.notEqual(await color(1), 'rgb(255, 223, 135)');
+  await p.click('.pal >> nth=1');
+  assert.equal(await color(1), 'rgb(255, 223, 135)', 'guardada = árabe en amarillo');
+  const g = JSON.parse(await p.evaluate(() => localStorage.getItem('qwords')));
+  assert.deepEqual(Object.keys(g).sort(), ['1:1:2', '1:1:3']);
+  const e = g['1:1:2'];
+  assert.deepEqual(Object.keys(e).sort(), ['aleya', 'aleyaAr', 'aleyaEs', 'ar', 'es', 'fecha', 'palabras', 'pos', 'sura', 'suraNombre', 'tr', 'traduccion']);
+  assert.equal(e.sura, 1); assert.equal(e.aleya, 1); assert.equal(e.pos, 2); assert.match(e.ar, /[\u0600-\u06ff]/); assert.ok(e.es.length > 1 && e.tr.length > 1);
+  assert.equal(e.palabras.length, 4); assert.equal(e.traduccion, 'es.cortes'); assert.match(e.aleyaEs, /Traducción de prueba 1:1/); assert.ok(!isNaN(Date.parse(e.fecha)));
+  // Mismo formato que escribe el lector (se comprueba contra su código fuente)
+  const lector = fs.readFileSync(path.join(root, 'index.html'), 'utf8'), trozo = lector.slice(lector.indexOf('all[k]={') + 8, lector.indexOf("fecha:new Date().toISOString()}") + 8);
+  for (const k of Object.keys(e)) assert.ok(new RegExp('(^|[,{])' + k + ':').test(trozo), `el lector también guarda «${k}»`);
+  assert.match(lector, /function wordKey\(i,j\)\{return state\.chapter\+':'\+\(i\+1\)\+':'\+\(j\+1\)\}/);
+  await p.click('.pal >> nth=1'); assert.notEqual(await color(1), 'rgb(255, 223, 135)'); assert.deepEqual(Object.keys(JSON.parse(await p.evaluate(() => localStorage.getItem('qwords')))), ['1:1:3'], 'volver a tocar la quita');
+  // Teclado y reproducción: guardar no interrumpe el audio
+  await modo(p, 'recitacion'); await ajustes(p, { autoavance: false }); await p.click('#play'); await esperarEstado(p, 'reproduciendo');
+  await p.click('.pal >> nth=0'); assert.equal(await p.evaluate(() => window.__escucha.motor.estado), 'reproduciendo', 'tocar una palabra no pausa la escucha');
+  assert.ok(await p.evaluate(() => document.querySelectorAll('.pal')[0].classList.contains('guardada')));
+  await p.focus('.pal >> nth=3'); await p.keyboard.press('Enter'); assert.ok(await p.evaluate(() => document.querySelectorAll('.pal')[3].classList.contains('guardada')), 'Enter guarda');
+  assert.equal(await p.evaluate(() => window.__escucha.motor.estado), 'reproduciendo', 'la barra espaciadora/Enter sobre una palabra no activa el play/pausa global');
+  // Persiste al cambiar de aleya y volver
+  await esperarEstado(p, 'terminado'); await p.evaluate(() => window.__escucha.motor.irA(1)); await p.waitForFunction(() => window.__escucha.motor.aleya === 1 && window.__escucha.motor.estado === 'pausado');
+  assert.equal(await p.evaluate(() => document.querySelectorAll('.pal.guardada').length), 0, 'otra aleya: sin marcas');
+  await p.evaluate(() => window.__escucha.motor.irA(0)); await p.waitForFunction(() => window.__escucha.motor.aleya === 0 && window.__escucha.motor.estado === 'pausado');
+  assert.equal(await p.evaluate(() => document.querySelectorAll('.pal.guardada').length), 3, 'al volver siguen en amarillo');
+  assert.deepEqual(p.errores, []); await p.ctx.close();
+});
+
 await prueba('selector de sura y aleya', async () => {
   const p = await pagina(); await p.click('#suraBtn'); await p.fill('#buscar', 'ikhlas'); assert.equal(await p.locator('.sura-op').count(), 1);
   await p.click('.sura-op'); await p.waitForFunction(() => /Al-Ikhlas/.test(document.getElementById('tituloSura').textContent) && window.__escucha.motor.estado === 'pausado');

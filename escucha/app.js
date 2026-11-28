@@ -85,6 +85,32 @@ function marcarLeidaEnLector(suraN, i) {
   } catch (e) { /* almacenamiento no disponible */ }
 }
 
+// ---- Palabras guardadas ----------------------------------------------------------------------------------------------
+// Tocar una palabra la guarda (se ve en amarillo) igual que en el lector: MISMO registro `qwords` y mismo formato
+// { 'sura:aleya:posición': {…palabra, glosa y contexto de la aleya…} }, así las palabras guardadas se comparten entre ambos modos.
+const palabrasGuardadas = () => { try { return JSON.parse(localStorage.getItem('qwords') || '{}') || {}; } catch (e) { return {}; } };
+const claveGuardada = (suraN, aleyaN, pos) => `${suraN}:${aleyaN}:${pos}`;
+function alternarPalabraGuardada(i) {
+  const d = datosActual, w = d?.palabras?.[i]; if (!w) return null;
+  const todas = palabrasGuardadas(), k = claveGuardada(sura, d.aleya, i + 1);
+  if (todas[k]) delete todas[k];
+  else todas[k] = {
+    sura, suraNombre: indice[sura].nombre, aleya: d.aleya, pos: i + 1, ar: w.ar, tr: w.tr || '', es: w.es || '',
+    aleyaAr: d.palabras.map(x => x.ar).join(' '), aleyaEs: d.traduccion || '', traduccion: prefs.edicion === 'garcia' ? 'es.garcia' : 'es.cortes',
+    palabras: d.palabras.map(x => ({ ar: x.ar, tr: x.tr || '', es: x.es || '' })), fecha: new Date().toISOString()
+  };
+  try { localStorage.setItem('qwords', JSON.stringify(todas)); } catch (e) { return null; }
+  return !!todas[k];
+}
+function tocarPalabra(el) {
+  const i = Number(el.dataset.i), guardada = alternarPalabraGuardada(i);
+  if (guardada === null) return mostrarAviso('No se pudo guardar la palabra en este dispositivo.', true);
+  el.classList.toggle('guardada', guardada); el.setAttribute('aria-pressed', String(guardada));
+  mostrarAviso(guardada ? 'Palabra guardada' : 'Palabra quitada de las guardadas', true);
+}
+$('palabras').addEventListener('click', e => { const el = e.target.closest('.pal'); if (el && !getSelection().toString()) tocarPalabra(el); });
+$('palabras').addEventListener('keydown', e => { const el = e.target.closest('.pal'); if (el && (e.key === 'Enter' || e.code === 'Space')) { e.preventDefault(); e.stopPropagation(); tocarPalabra(el); } });
+
 // ---- Fondo -------------------------------------------------------------------------------------
 let urlFondoPropio = null;
 async function aplicarFondo() {
@@ -109,7 +135,8 @@ function mostrarAviso(texto, temporal = false) {
 }
 function pintarAleya(d) {
   datosActual = d;
-  $('palabras').innerHTML = d.palabras.map((w, i) => `<div class="pal" data-i="${i}"><span class="ar" lang="ar" dir="rtl">${esc(w.ar)}</span><span class="tr">${esc(w.tr || '')}</span><span class="es">${esc(w.es && w.es !== '—' ? w.es : '')}</span></div>`).join('');
+  const guardadas = palabrasGuardadas();
+  $('palabras').innerHTML = d.palabras.map((w, i) => `<div class="pal${guardadas[claveGuardada(sura, d.aleya, i + 1)] ? ' guardada' : ''}" data-i="${i}" role="button" tabindex="0" aria-pressed="${!!guardadas[claveGuardada(sura, d.aleya, i + 1)]}" title="Toca para guardar la palabra"><span class="ar" lang="ar" dir="rtl">${esc(w.ar)}</span><span class="tr">${esc(w.tr || '')}</span><span class="es">${esc(w.es && w.es !== '—' ? w.es : '')}</span></div>`).join('');
   $('traduccion').textContent = d.traduccion || (prefs.traduccion ? 'Traducción no disponible.' : '');
   $('panelPalabras').scrollTop = 0;
   pintarSubtitulo();
