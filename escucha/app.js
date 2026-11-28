@@ -67,10 +67,26 @@ const ctl = {
   hablarLocal: o => document.hidden ? Promise.resolve('omitido') : controlador.hablarLocal(o)
 };
 
+// Última aleya usada: se COMPARTE con el lector tradicional (mismas claves y formato: `qpositions` {sura: índice base 0} y
+// `qposition` {chapter, i}). Lo que se escucha aquí es lo que el lector abre después, y viceversa.
+const leerJSON = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch (e) { return d; } };
+function guardarPosicionCompartida(suraN, i) {
+  try {
+    const p = leerJSON('qpositions', {}) || {}; p[suraN] = i;
+    localStorage.setItem('qpositions', JSON.stringify(p)); localStorage.setItem('qposition', JSON.stringify({ chapter: suraN, i }));
+  } catch (e) { /* almacenamiento no disponible */ }
+}
+// Aleya (base 1) en la que quedó una sura en cualquiera de los dos modos; 1 si nunca se abrió.
+function aleyaGuardada(suraN) {
+  const i = Number((leerJSON('qpositions', {}) || {})[suraN]);
+  return Number.isInteger(i) && i >= 0 && indice && i < indice[suraN].aleyas ? i + 1 : 1;
+}
 function parametros() {
   const p = new URLSearchParams(location.search);
   const s = Math.floor(Number(p.get('s'))), a = Math.floor(Number(p.get('a')));
   if (s >= 1 && s <= 114) return { s, a: a >= 1 ? a : 1 };
+  const g = leerJSON('qposition', null);                        // la última de cualquiera de los dos modos
+  if (g && g.chapter >= 1 && g.chapter <= 114 && Number.isInteger(g.i) && g.i >= 0) return { s: g.chapter, a: g.i + 1 };
   const u = progreso.ultima; if (u && u.s >= 1 && u.s <= 114) return { s: u.s, a: u.a || 1 };
   return { s: 1, a: 1 };
 }
@@ -200,6 +216,7 @@ function alEvento(ev) {
     case 'aleya': {
       pintarAleya(ev.datos); avisoPlan = ev.avisos; mostrarAviso(avisoPlan.join(' '));
       progreso.ultima = { s: sura, a: ev.aleya + 1 }; guardarProgreso();
+      guardarPosicionCompartida(sura, ev.aleya);
       try { history.replaceState(null, '', `?s=${sura}&a=${ev.aleya + 1}`); } catch (e) {}
       actualizarSesionMultimedia(); $('progreso').firstElementChild.style.width = '0';
       break;
@@ -347,14 +364,14 @@ $('fondoArchivo').onchange = async e => {
 // ---- Selector de sura -----------------------------------------------------------------------------------------------
 const norm = t => String(t || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9؀-ۿ ]/g, '');
 function filtrarSuras() {
-  const q = norm($('buscar').value).trim(), oidas = progreso.oidas;
+  const q = norm($('buscar').value).trim(), oidas = progreso.oidas, posiciones = leerJSON('qpositions', {}) || {};
   $('listaSuras').innerHTML = Object.entries(indice).filter(([n, s]) => !q || n === q || norm(s.nombre + ' ' + s.es).includes(q))
-    .map(([n, s]) => `<button class="sura-op" data-sura="${n}"><span class="n">${n}</span><span><b>${esc(s.nombre)}</b><small>${esc(s.es)} · ${s.aleyas} aleyas${oidas[n]?.length ? ' · escuchadas ' + oidas[n].length : ''}</small></span></button>`).join('') || '<p class="nota">No se encontró ninguna sura.</p>';
+    .map(([n, s]) => `<button class="sura-op" data-sura="${n}"><span class="n">${n}</span><span><b>${esc(s.nombre)}</b><small>${esc(s.es)} · ${s.aleyas} aleyas${posiciones[n] > 0 ? ' · va por la aleya ' + (Number(posiciones[n]) + 1) : ''}${oidas[n]?.length ? ' · escuchadas ' + oidas[n].length : ''}</small></span></button>`).join('') || '<p class="nota">No se encontró ninguna sura.</p>';
 }
 $('buscar').oninput = filtrarSuras;
 $('listaSuras').onclick = async e => {
   const b = e.target.closest('[data-sura]'); if (!b) return;
-  const n = Number(b.dataset.sura), a = n === sura ? Number($('aleyaIr').value) : 1;
+  const n = Number(b.dataset.sura), a = n === sura ? Number($('aleyaIr').value) : aleyaGuardada(n);   // otra sura: donde quedó (en este o en el otro modo)
   cerrarHojas(); await abrirSura(n, a);
 };
 $('aleyaIr').onchange = () => { const a = Math.max(1, Math.min(Number($('aleyaIr').value) || 1, indice[sura].aleyas)); cerrarHojas(); motor?.irA(a - 1); };

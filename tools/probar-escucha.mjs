@@ -382,7 +382,7 @@ await prueba('aleya sin segmentación fiable (fragmentos de la recitación): se 
   await p.ctx.close();
 });
 
-await prueba('preferencias y progreso persisten; sólo se escribe en el lector el registro de aleyas leídas', async () => {
+await prueba('preferencias y progreso persisten; del lector sólo se escriben leídas, posición compartida y palabras guardadas', async () => {
   const p = await pagina({ preparar: () => { if (localStorage.getItem('qpositions')) return; /* sólo la primera carga: no pisar lo guardado al recargar */ localStorage.setItem('qpositions', '{"2":41}'); localStorage.setItem('qread', '{"2":[0,1,2]}'); localStorage.setItem('qposition', '{"chapter":2,"i":41}'); } });
   await p.click('#ajustesBtn'); await p.click('[data-rec="shuraym"]'); await p.click('[data-pref="translit"]'); await p.click('[data-pref="glosas"]'); await p.click('[data-paso="repAleya"][data-d="1"]');
   await p.click('#ajustes [data-cerrar]'); await modo(p, 'recitacion'); await ajustes(p, { autoavance: false });
@@ -394,7 +394,7 @@ await prueba('preferencias y progreso persisten; sólo se escribe en el lector e
   assert.equal(await p.evaluate(() => getComputedStyle(document.querySelector('.pal .tr')).display), 'none');
   assert.equal(await p.evaluate(() => getComputedStyle(document.querySelector('.pal .es')).display), 'none');
   const ls = await p.evaluate(() => ({ pos: localStorage.getItem('qpositions'), read: localStorage.getItem('qread'), pos1: localStorage.getItem('qposition'), prog: localStorage.getItem('qescucha-progreso'), claves: Object.keys(localStorage).sort() }));
-  assert.equal(ls.pos, '{"2":41}'); assert.equal(ls.pos1, '{"chapter":2,"i":41}');       // posición del lector: intacta
+  assert.deepEqual(JSON.parse(ls.pos), { 2: 41, 1: 0 }, 'la posición de otras suras se conserva y se añade la de la escuchada'); assert.deepEqual(JSON.parse(ls.pos1), { chapter: 1, i: 0 }, 'última aleya usada (compartida con el lector)');
   assert.deepEqual(JSON.parse(ls.read), { 2: [0, 1, 2], 1: [0] }, 'lo leído antes se conserva y la aleya escuchada se suma');
   assert.ok(JSON.parse(ls.prog).oidas['1'].includes(0), ls.prog);
   assert.deepEqual(ls.claves.filter(k => k.startsWith('qescucha')), ['qescucha-prefs', 'qescucha-progreso']);
@@ -546,6 +546,33 @@ await prueba('combinada con «sólo guardadas»: traducción → español y ára
   assert.deepEqual([...new Set(peticiones.ttsAr.map(q => /w=(\d)/.exec(q)[1]))].sort(), ['1', '4'], 'no se pide la voz de las demás palabras');
   assert.deepEqual([...new Set(peticiones.ttsGlosa.map(q => /w=(\d)/.exec(q)[1]))].sort(), ['1', '4']);
   assert.deepEqual(p.errores, []); await p.ctx.close();
+});
+
+await prueba('la última aleya usada se comparte con el lector en ambos sentidos (qpositions / qposition)', async () => {
+  const lector = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
+  assert.ok(lector.includes("p[chapter]=i;localStorage.setItem('qpositions',JSON.stringify(p));localStorage.setItem('qposition',JSON.stringify({chapter,i}))"), 'formato que escribe el lector');
+  assert.ok(lector.includes("openChapter(+b.dataset.ch,savedPositions()[b.dataset.ch]||0)") && lector.includes("openChapter(p.chapter,p.i)"), 'el lector retoma desde esas claves');
+  // 1) Escucha escribe donde se queda, en el formato del lector
+  let p = await pagina({ url: '/escucha.html?s=2&a=1' });
+  await p.click('#siguiente'); await p.waitForFunction(() => window.__escucha.motor.aleya === 1); await p.click('#siguiente'); await p.waitForFunction(() => window.__escucha.motor.aleya === 2);
+  assert.deepEqual(JSON.parse(await p.evaluate(() => localStorage.getItem('qpositions'))), { 2: 2 });
+  assert.deepEqual(JSON.parse(await p.evaluate(() => localStorage.getItem('qposition'))), { chapter: 2, i: 2 });
+  await p.ctx.close();
+  // 2) Con el avance automático también se va guardando la aleya que suena
+  p = await pagina({ url: '/escucha.html?s=112&a=1' }); await modo(p, 'recitacion'); await p.click('#play');
+  await p.waitForFunction(() => window.__escucha.motor.aleya === 2, null, { timeout: 30000 });
+  assert.deepEqual(JSON.parse(await p.evaluate(() => localStorage.getItem('qposition'))), { chapter: 112, i: 2 });
+  await p.ctx.close();
+  // 3) Sin parámetros se abre en la última aleya usada, aunque la haya dejado el lector tradicional
+  p = await pagina({ url: '/escucha.html', preparar: () => { if (!localStorage.getItem('qposition')) { localStorage.setItem('qposition', '{"chapter":2,"i":41}'); localStorage.setItem('qpositions', '{"2":41,"112":2,"93":5}'); } } });
+  assert.equal(await p.evaluate(() => window.__escucha.motor.aleya), 41); assert.match(await p.textContent('#tituloSura'), /Al-Baqarah/); assert.match(await p.textContent('#subtitulo'), /^2:42/);
+  // 4) Al elegir otra sura en el selector se abre donde quedó (en cualquiera de los dos modos); si nunca se abrió, en la aleya 1
+  await p.click('#suraBtn'); assert.match(await p.textContent('[data-sura="112"]'), /va por la aleya 3/);
+  await p.click('[data-sura="112"]'); await p.waitForFunction(() => window.__escucha.motor.aleya === 2 && window.__escucha.motor.estado === 'pausado');
+  assert.match(await p.textContent('#tituloSura'), /Al-Ikhlas/);
+  await p.click('#suraBtn'); await p.click('[data-sura="1"]'); await p.waitForFunction(() => /Al-Fatiha/.test(document.getElementById('tituloSura').textContent) && window.__escucha.motor.estado === 'pausado');
+  assert.equal(await p.evaluate(() => window.__escucha.motor.aleya), 0);
+  await p.ctx.close();
 });
 
 await prueba('selector de sura y aleya', async () => {

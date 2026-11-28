@@ -57,10 +57,15 @@ Cobertura medida con `node tools/verificar-segmentos.mjs` (noviembre de 2026): A
 
 ## Preferencias y progreso
 
-`localStorage`: `qescucha-prefs` y `qescucha-progreso` (última aleya y aleyas escuchadas por sura). Son independientes de
-la posición del lector (`qpositions`, `qposition`), que esta pantalla nunca toca (sólo lee `qvoice` y `qtrans` como valores
-iniciales). **Única excepción, a propósito:** una aleya escuchada hasta el final (terminó su plan) se añade también a `qread`
-(`{sura: [índices base 0]}`, el mismo formato del lector) para que cuente como leída en el contador del lector. La otra excepción son las **palabras guardadas**: tocar una palabra la guarda (en amarillo) en el mismo registro `qwords` y con el mismo formato que usa el lector, así que se comparten entre ambos modos. El fondo propio va a IndexedDB (`qescucha`).
+`localStorage`: `qescucha-prefs` y `qescucha-progreso` (aleyas escuchadas por sura). Lo que esta pantalla comparte a propósito con el lector
+tradicional, **en los mismos claves y formatos**, para que ambos modos se vean entre sí:
+
+* **Última aleya usada:** `qpositions` (`{sura: índice base 0}`) y `qposition` (`{chapter, i}`). Se escriben cada vez que se muestra una aleya; al
+  abrir una sura desde el selector, o la pantalla sin parámetros, se retoma donde se quedó en cualquiera de los dos modos.
+* **Leídas:** una aleya escuchada hasta el final (terminó su plan) se añade a `qread` (`{sura: [índices base 0]}`).
+* **Palabras guardadas:** tocar una palabra la guarda (en amarillo) en `qwords`, igual que el lector.
+
+Fuera de eso no escribe nada del lector (sólo lee `qvoice` y `qtrans` como valores iniciales). El fondo propio va a IndexedDB (`qescucha`).
 
 ## Segundo plano y Android
 
