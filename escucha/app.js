@@ -53,7 +53,7 @@ const guardarProgreso = () => escribir(CLAVE_PROGRESO, progreso);
 
 const MODOS_INFO = [
   [MODOS.TRADUCCION_RECITACION, 'Traducción + recitación', 'Primero la traducción en español y después la recitación completa.'],
-  [MODOS.PALABRA, 'Palabra por palabra', 'Cada palabra en árabe (audio del recitador) y su significado en español.'],
+  [MODOS.PALABRA, 'Palabra por palabra', 'Cada palabra: primero su significado en español y luego la palabra en árabe.'],
   [MODOS.COMBINADA, 'Combinada', 'Traducción, palabra por palabra y recitación completa.'],
   [MODOS.RECITACION, 'Sólo recitación', 'La recitación con las palabras resaltadas en sincronía.']
 ];
