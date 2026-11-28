@@ -515,6 +515,39 @@ await prueba('tocar una palabra la guarda en amarillo (mismo registro y formato 
   assert.deepEqual(p.errores, []); await p.ctx.close();
 });
 
+await prueba('combinada con «sólo guardadas»: traducción → español y árabe de las palabras en amarillo → recitación', async () => {
+  peticiones.tts.length = 0; peticiones.ttsAr.length = 0; peticiones.ttsGlosa.length = 0;
+  const p = await pagina({ preparar: () => { if (!localStorage.getItem('qwords')) localStorage.setItem('qwords', JSON.stringify({ '1:1:2': { sura: 1, aleya: 1, pos: 2, ar: 'x' }, '1:1:4': { sura: 1, aleya: 1, pos: 4, ar: 'y' }, '1:3:1': { sura: 1, aleya: 3, pos: 1, ar: 'z' } })); } });
+  await p.click('#ajustesBtn');
+  assert.equal(await p.evaluate(() => document.querySelector('[data-pref="soloGuardadas"]').closest('.ajuste').hidden), false, 'la opción se ve en el modo combinado');
+  await p.click('[data-modo="palabra"]'); assert.equal(await p.evaluate(() => document.querySelector('[data-pref="soloGuardadas"]').closest('.ajuste').hidden), true, 'y no en los demás modos');
+  await p.click('[data-modo="combinada"]'); await p.click('[data-pref="soloGuardadas"]'); await p.click('#ajustes [data-cerrar]');
+  assert.match(await p.textContent('#subtitulo'), /Combinada · guardadas/);
+  await ajustes(p, { autoavance: false });
+  assert.deepEqual(await p.evaluate(() => window.__escucha.motor.plan.filter(x => x.tipo === 'significado').map(x => x.i)), [1, 3], 'sólo las posiciones 2 y 4');
+  await p.evaluate(() => window.__escucha.motor.actualizarPrefs({ pausaMs: 50, pausaPalabraMs: 50 }));
+  await p.click('#play'); await esperarEstado(p, 'terminado', 30000);
+  const orden = [...new Set((await muestras(p)).filter(x => !x.p).map(x => x.u))].map(u => /tts-ar\?.*w=(\d)/.exec(u) ? 'ar' + /w=(\d)/.exec(u)[1] : /tts-glosa\?.*w=(\d)/.exec(u) ? 's' + /w=(\d)/.exec(u)[1] : u.includes('/api/tts?') ? 'trad' : /001001/.test(u) ? 'recit' : u).filter(x => x !== 'silencio');
+  assert.deepEqual(orden, ['trad', 's2', 'ar2', 's4', 'ar4', 'recit']);
+  // Guardar/quitar palabras en pausa rehace el plan al instante
+  await p.evaluate(() => window.__escucha.motor.irA(0)); await p.waitForFunction(() => window.__escucha.motor.estado === 'pausado');
+  await p.click('.pal >> nth=0');
+  await p.waitForFunction(() => window.__escucha.motor.plan.filter(x => x.tipo === 'significado').map(x => x.i).join() === '0,1,3');
+  await p.click('.pal >> nth=1'); await p.waitForFunction(() => window.__escucha.motor.plan.filter(x => x.tipo === 'significado').map(x => x.i).join() === '0,3');
+  // Aleya sin palabras guardadas: pasa directo a la recitación y lo dice
+  await p.evaluate(() => window.__escucha.motor.irA(1)); await p.waitForFunction(() => window.__escucha.motor.aleya === 1 && window.__escucha.motor.estado === 'pausado');
+  assert.deepEqual(await p.evaluate(() => window.__escucha.motor.plan.map(x => x.tipo).filter(t => t !== 'pausa')), ['traduccion', 'recitacion']);
+  assert.match(await p.textContent('#aviso'), /Sin palabras guardadas/);
+  // La opción persiste, y con ella sólo se precargan las voces de las palabras guardadas (ahora la 1 y la 4)
+  await p.evaluate(() => window.__escucha.motor.irA(0)); await p.waitForFunction(() => window.__escucha.motor.aleya === 0 && window.__escucha.motor.estado === 'pausado');
+  peticiones.ttsAr.length = 0; peticiones.ttsGlosa.length = 0;
+  await p.reload(); await p.waitForFunction(() => window.__escucha?.motor?.estado === 'pausado' && window.__escucha.motor.aleya === 0); await p.waitForTimeout(700);
+  assert.equal(await p.evaluate(() => window.__escucha.prefs.soloGuardadas), true);
+  assert.deepEqual([...new Set(peticiones.ttsAr.map(q => /w=(\d)/.exec(q)[1]))].sort(), ['1', '4'], 'no se pide la voz de las demás palabras');
+  assert.deepEqual([...new Set(peticiones.ttsGlosa.map(q => /w=(\d)/.exec(q)[1]))].sort(), ['1', '4']);
+  assert.deepEqual(p.errores, []); await p.ctx.close();
+});
+
 await prueba('selector de sura y aleya', async () => {
   const p = await pagina(); await p.click('#suraBtn'); await p.fill('#buscar', 'ikhlas'); assert.equal(await p.locator('.sura-op').count(), 1);
   await p.click('.sura-op'); await p.waitForFunction(() => /Al-Ikhlas/.test(document.getElementById('tituloSura').textContent) && window.__escucha.motor.estado === 'pausado');

@@ -35,7 +35,7 @@ Carga **bajo demanda** (importa en suras largas como Al-Baqara): para abrir una 
 
 1. **Traducción + recitación**: traducción hablada → recitación completa.
 2. **Palabra por palabra**: para cada palabra, primero su significado en español (voz) y después la palabra en árabe con **voz neuronal de Microsoft** (`/api/tts-ar`). En Configuración se puede cambiar a «fragmento de la recitación» (clip real con marcas de tiempo; ver más abajo).
-3. **Combinada**: traducción completa → palabra por palabra (significado, luego árabe) → recitación completa.
+3. **Combinada** (con la opción «sólo las palabras guardadas», el bloque palabra por palabra reproduce únicamente las palabras guardadas en amarillo de esa aleya; sin ninguna, pasa directo a la recitación): traducción completa → palabra por palabra (significado, luego árabe) → recitación completa.
 4. **Sólo recitación** con resaltado sincronizado.
 
 «Repeticiones por palabra» repite el par (significado + árabe). «Repeticiones por aleya» repite la recitación

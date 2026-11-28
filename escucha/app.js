@@ -17,7 +17,7 @@ const valorLector = (k, ok, d) => { try { const v = localStorage.getItem(k); ret
 const PREFS_BASE = {
   modo: MODOS.COMBINADA, recitador: 'alafasy', autoavance: true,
   translit: true, glosas: true, traduccion: true, resaltado: true, fondoOn: true,
-  fuentePalabra: 'voz', vozArabe: VOCES_AR[0],
+  fuentePalabra: 'voz', vozArabe: VOCES_AR[0], soloGuardadas: false,
   fondo: 'mihrab', dim: 45, blur: 0,
   voz: valorLector('qvoice', v => v && VOCES.includes(v), 'es-ES-ElviraNeural'),
   edicion: valorLector('qtrans', v => v === 'es.garcia', 'es.cortes') === 'es.garcia' ? 'garcia' : 'cortes'
@@ -90,6 +90,7 @@ function marcarLeidaEnLector(suraN, i) {
 // { 'sura:aleya:posición': {…palabra, glosa y contexto de la aleya…} }, así las palabras guardadas se comparten entre ambos modos.
 const palabrasGuardadas = () => { try { return JSON.parse(localStorage.getItem('qwords') || '{}') || {}; } catch (e) { return {}; } };
 const claveGuardada = (suraN, aleyaN, pos) => `${suraN}:${aleyaN}:${pos}`;
+const posicionesGuardadas = (suraN, aleyaN) => Object.keys(palabrasGuardadas()).filter(k => k.startsWith(`${suraN}:${aleyaN}:`)).map(k => Number(k.split(':')[2]) - 1).filter(i => i >= 0);
 function alternarPalabraGuardada(i) {
   const d = datosActual, w = d?.palabras?.[i]; if (!w) return null;
   const todas = palabrasGuardadas(), k = claveGuardada(sura, d.aleya, i + 1);
@@ -107,6 +108,8 @@ function tocarPalabra(el) {
   if (guardada === null) return mostrarAviso('No se pudo guardar la palabra en este dispositivo.', true);
   el.classList.toggle('guardada', guardada); el.setAttribute('aria-pressed', String(guardada));
   mostrarAviso(guardada ? 'Palabra guardada' : 'Palabra quitada de las guardadas', true);
+  // Con «sólo guardadas», el plan depende de lo guardado: en pausa se rehace al instante; sonando, se aplica la próxima vez que se cargue la aleya.
+  if (prefs.soloGuardadas && prefs.modo === MODOS.COMBINADA && motor && motor.estado !== 'reproduciendo') motor.recargarDatos();
 }
 $('palabras').addEventListener('click', e => { const el = e.target.closest('.pal'); if (el && !getSelection().toString()) tocarPalabra(el); });
 $('palabras').addEventListener('keydown', e => { const el = e.target.closest('.pal'); if (el && (e.key === 'Enter' || e.code === 'Space')) { e.preventDefault(); e.stopPropagation(); tocarPalabra(el); } });
@@ -144,7 +147,7 @@ function pintarAleya(d) {
 function pintarSubtitulo(paso) {
   const n = indice[sura];
   $('tituloSura').textContent = `${n.nombre} · ${n.es}`;
-  const modo = MODOS_INFO.find(m => m[0] === prefs.modo)?.[1] || '';
+  const modo = (MODOS_INFO.find(m => m[0] === prefs.modo)?.[1] || '') + (prefs.modo === MODOS.COMBINADA && prefs.soloGuardadas ? ' · guardadas' : '');
   $('subtitulo').textContent = `${sura}:${(motor?.aleya ?? 0) + 1} · ${paso || modo}`;
 }
 function etiquetaPaso(p, de, n) {
@@ -181,7 +184,7 @@ function pintarPrefsVisibles() {
 }
 
 // ---- Motor ---------------------------------------------------------------------------------------
-function motorPrefs() { const { modo, autoavance, traduccion, glosas, fuentePalabra } = prefs; return { ...ritmoActual(), modo, autoavance, traduccion, glosas, fuentePalabra }; }
+function motorPrefs() { const { modo, autoavance, traduccion, glosas, fuentePalabra, soloGuardadas } = prefs; return { ...ritmoActual(), modo, autoavance, traduccion, glosas, fuentePalabra, soloGuardadas }; }
 
 function alEvento(ev) {
   switch (ev.tipo) {
@@ -223,7 +226,8 @@ function crearMotorSura(n) {
   sura = n; slug = indice[n].slug;
   motor = crearMotor({
     controlador: ctl, total: indice[n].aleyas, prefs: motorPrefs(), alEvento,
-    obtenerAleya: i => datosAleya({ sura: n, indice: i, slug, prefs })
+    // `guardadas`: posiciones (base 0) de las palabras guardadas en amarillo de esa aleya, para la opción «sólo guardadas».
+    obtenerAleya: async i => { const d = await datosAleya({ sura: n, indice: i, slug, prefs }); return d && { ...d, guardadas: posicionesGuardadas(n, i + 1) }; }
   });
 }
 async function abrirSura(n, aleya = 1, reproducir = false) {
@@ -280,7 +284,7 @@ function aplicar(cambio) {
   pintarPrefsVisibles(); aplicarFondo(); if (!$('ajustes').hidden) pintarAjustes();
   motor?.actualizarPrefs(motorPrefs());
   if (cambio.recitador || cambio.edicion || cambio.voz || cambio.vozArabe) { if (cambio.recitador) actualizarSesionMultimedia(); motor?.recargarDatos(); }
-  if (cambio.glosas !== undefined || cambio.traduccion !== undefined || cambio.modo) pintarSubtitulo();
+  if (cambio.glosas !== undefined || cambio.traduccion !== undefined || cambio.modo || cambio.soloGuardadas !== undefined) pintarSubtitulo();
   if (cambio.traduccion === false) $('traduccion').textContent = '';
   else if (cambio.traduccion === true && datosActual) $('traduccion').textContent = datosActual.traduccion || 'Traducción no disponible.';
 }

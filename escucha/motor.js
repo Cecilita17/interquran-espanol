@@ -26,6 +26,7 @@ export const PREFS_MOTOR = {
   autoavance: true,
   traduccion: true,   // «traducción natural»: voz y panel
   glosas: true,       // significado en español de cada palabra: voz y texto
+  soloGuardadas: false, // sólo en el modo combinado: el bloque palabra por palabra reproduce únicamente las palabras guardadas (amarillo)
   fuentePalabra: 'voz', // cómo suena cada palabra árabe: 'voz' (voz neuronal) | 'recitacion' (fragmento real del recitador)
   velocidad: 1
 };
@@ -62,7 +63,13 @@ export function construirPlan(aleya, prefs) {
   }
   if (quierePalabras) {
     const pasada = [];
-    for (let i = 0; i < aleya.nPalabras; i++) {
+    // Opción del modo combinado: sólo las palabras que la persona guardó en amarillo (aleya.guardadas = posiciones base 0).
+    const soloGuardadas = p.soloGuardadas && p.modo === MODOS.COMBINADA;
+    const indices = soloGuardadas
+      ? [...new Set(aleya.guardadas || [])].filter(i => Number.isInteger(i) && i >= 0 && i < aleya.nPalabras).sort((a, b) => a - b)
+      : Array.from({ length: aleya.nPalabras }, (_, i) => i);
+    if (soloGuardadas && !indices.length) avisos.push('Sin palabras guardadas en esta aleya: pasa directo a la recitación.');
+    for (const i of indices) {
       for (let r = 0; r < rep(p.repPalabra); r++) {
         // Primero el significado en español y después la palabra en árabe (voz neuronal o, si se elige, clip real de la recitación).
         if (p.glosas) pasada.push({ tipo: 'significado', i });
@@ -90,7 +97,7 @@ export function construirPlan(aleya, prefs) {
 }
 
 // Parte de las preferencias que cambia el plan (el resto no obliga a reiniciar la aleya).
-const firmaPlan = p => [p.modo, p.repPalabra, p.repAleya, p.pausaMs, p.pausaPalabraMs, p.traduccion, p.glosas, p.fuentePalabra].join('|');
+const firmaPlan = p => [p.modo, p.repPalabra, p.repAleya, p.pausaMs, p.pausaPalabraMs, p.traduccion, p.glosas, p.fuentePalabra, p.soloGuardadas].join('|');
 
 // opciones:
 //   controlador  { reproducirClip, hablar, hablarLocal, pausar, reanudar, cancelar }  (ver audio.js)

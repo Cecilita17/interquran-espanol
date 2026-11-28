@@ -260,3 +260,26 @@ test('motor: el significado usa la voz neuronal precargada si hay URL y la del d
   assert.ok(pre.includes('g1') && pre.includes('g3') && pre.includes('a1'), 'se precargan significados y voces árabes');
   e.restaurar();
 });
+
+test('plan: combinada con «sólo guardadas» → traducción, únicamente las palabras guardadas (significado y árabe) y recitación', () => {
+  const base = { modo: MODOS.COMBINADA, pausaMs: 0, pausaPalabraMs: 0, soloGuardadas: true };
+  assert.equal(tipos(construirPlan(ale({ guardadas: [2, 0] }), base)), 'T S0 A0 S2 A2 R', 'en orden de aparición, sin duplicar');
+  assert.equal(tipos(construirPlan(ale({ guardadas: [1, 1, 7, -1] }), base)), 'T S1 A1 R', 'ignora repetidas y fuera de rango');
+  const vacia = construirPlan(ale({ guardadas: [] }), { ...base, pausaMs: 300 });
+  assert.equal(tipos(vacia), 'T _ R'); assert.match(vacia.avisos[0], /Sin palabras guardadas/);
+  assert.equal(tipos(construirPlan(ale(), base)), 'T R', 'sin dato de guardadas = ninguna');
+  // la opción sólo existe en el modo combinado; sin ella se reproducen todas
+  assert.equal(tipos(construirPlan(ale({ guardadas: [1] }), { ...base, modo: MODOS.PALABRA })), 'S0 A0 S1 A1 S2 A2');
+  assert.equal(tipos(construirPlan(ale({ guardadas: [1] }), { ...base, soloGuardadas: false })), 'T S0 A0 S1 A1 S2 A2 R');
+  // con repetición por palabra y glosas apagadas
+  assert.equal(tipos(construirPlan(ale({ guardadas: [1] }), { ...base, repPalabra: 2, glosas: false })), 'T A1 A1 R');
+});
+test('motor: «sólo guardadas» sólo precarga y reproduce las palabras guardadas', async () => {
+  const e = entorno({ prefs: { modo: MODOS.COMBINADA, autoavance: false, soloGuardadas: true }, datos: () => ale({ guardadas: [1], urlsSignificado: ['g1', 'g2', 'g3'] }) });
+  const pre = []; e.controlador.precargar = u => pre.push(...u);
+  await e.motor.reproducir(0); await e.asentar();
+  for (let k = 0; k < 4; k++) { e.terminar(); await e.asentar(); }
+  assert.deepEqual(e.log.filter(x => !x.startsWith('cancelar')), ['traduccion', 'traduccion', 'arabe:a2', 'clip:0-null'], 'traducción, significado (voz) y árabe de la palabra 2, recitación');
+  assert.ok(pre.includes('g2') && pre.includes('a2') && !pre.includes('a1') && !pre.includes('g1') && !pre.includes('a3'));
+  e.restaurar();
+});
