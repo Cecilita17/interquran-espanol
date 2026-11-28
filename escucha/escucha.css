@@ -1,12 +1,12 @@
-:root{--oro:#f0d083;--oro2:#e7c873;--tinta:#f4f1ff;--tenue:#c9c3e6;--vidrio:rgba(16,20,46,.46);--borde:rgba(255,255,255,.16);--ar:'Amiri','Scheherazade New','Noto Naskh Arabic','Traditional Arabic',serif;--barra:92px}
+:root{--oro:#f0d083;--oro2:#e7c873;--tinta:#f4f1ff;--tenue:#c9c3e6;--vidrio:rgba(7,32,25,.5);--borde:rgba(255,255,255,.16);--ar:'Amiri','Scheherazade New','Noto Naskh Arabic','Traditional Arabic',serif;--barra:92px}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html,body{height:100%;margin:0;overflow:hidden;overscroll-behavior:none}
-body{background:#07061c;color:var(--tinta);font:15px/1.4 'DM Sans',system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;-webkit-user-select:none;user-select:none}
+body{background:#061f18;color:var(--tinta);font:15px/1.4 'DM Sans',system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;-webkit-user-select:none;user-select:none}
 button,select,input{font:inherit;color:inherit}
 button{border:0;background:none;cursor:pointer;padding:0}
 
 /* Fondo a pantalla completa */
-#fondo{position:fixed;inset:0;z-index:0;background:#07061c;overflow:hidden}
+#fondo{position:fixed;inset:0;z-index:0;background:#061f18;overflow:hidden}
 #fondoImg{position:absolute;inset:-24px;background-size:cover;background-position:center;transition:filter .3s}
 #fondoVelo{position:absolute;inset:0;background:#000;opacity:.45}
 body.sin-fondo #fondoImg{background-image:none!important}
@@ -15,8 +15,8 @@ body.sin-fondo #fondoImg{background-image:none!important}
 
 /* Vidrio */
 .glass{background:var(--vidrio);border:1px solid var(--borde);border-radius:22px;-webkit-backdrop-filter:blur(16px) saturate(1.25);backdrop-filter:blur(16px) saturate(1.25);box-shadow:0 8px 30px rgba(0,0,0,.28)}
-@supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){.glass{background:rgba(16,20,46,.86)}}
-.glass.fuerte{background:rgba(14,17,40,.78)}
+@supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){.glass{background:rgba(7,32,25,.88)}}
+.glass.fuerte{background:rgba(6,30,23,.84)}
 
 .barra{display:flex;align-items:center;gap:8px;padding:8px 10px;flex:none}
 .redondo{width:42px;height:42px;border-radius:50%;display:grid;place-items:center;background:rgba(255,255,255,.1);font-size:21px;text-decoration:none;color:inherit;flex:none}

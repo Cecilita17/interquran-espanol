@@ -18,7 +18,7 @@ const PREFS_BASE = {
   modo: MODOS.COMBINADA, recitador: 'alafasy', autoavance: true,
   translit: true, glosas: true, traduccion: true, resaltado: true, fondoOn: true,
   fuentePalabra: 'voz', vozArabe: VOCES_AR[0],
-  fondo: 'noche', dim: 45, blur: 0,
+  fondo: 'mihrab', dim: 45, blur: 0,
   voz: valorLector('qvoice', v => v && VOCES.includes(v), 'es-ES-ElviraNeural'),
   edicion: valorLector('qtrans', v => v === 'es.garcia', 'es.cortes') === 'es.garcia' ? 'garcia' : 'cortes'
 };

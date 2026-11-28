@@ -16,7 +16,7 @@ export const FONDOS = [
   { id: 'mezquita', nombre: 'Mezquita al atardecer', css: () => uri(SVG(`<defs>${degradado('g', [[0, '#1b1442'], [.55, '#5a2f6b'], [.85, '#d9805a'], [1, '#f1b36a']])}</defs><rect width="800" height="1400" fill="url(#g)"/>${estrellas(35, 21, 520)}<g fill="#0b0a1f"><rect x="0" y="1180" width="800" height="220"/><path d="M180 1180 V1050 Q180 940 300 940 Q420 940 420 1050 V1180Z"/><rect x="296" y="900" width="8" height="40"/><path d="M440 1180 V1000 Q440 910 520 910 Q600 910 600 1000 V1180Z"/><rect x="104" y="760" width="26" height="420"/><path d="M96 760 L117 700 L138 760Z"/><rect x="652" y="700" width="30" height="480"/><path d="M642 700 L667 625 L692 700Z"/></g>${luna(520, 250, 46, '#ffe9b0')}`)) },
   { id: 'desierto', nombre: 'Dunas y luna', css: () => uri(SVG(`<defs>${degradado('g', [[0, '#0a1230'], [.65, '#27315f'], [1, '#6a5a78']])}</defs><rect width="800" height="1400" fill="url(#g)"/>${estrellas(60, 5, 780)}${luna(250, 260, 58)}<path d="M0 1060 Q200 960 420 1040 T800 1000 V1400 H0Z" fill="#1a1d3c"/><path d="M0 1180 Q260 1090 520 1170 T800 1150 V1400 H0Z" fill="#0f1128"/>`)) },
   { id: 'arabesco', nombre: 'Arabesco', css: () => { let t = ''; for (let y = -40; y < 1440; y += 70) for (let x = (Math.round(y / 70) % 2) * 40 - 40; x < 840; x += 80) t += `<circle cx="${x}" cy="${y}" r="40" fill="none" stroke="#c9b6ff" stroke-opacity=".16" stroke-width="1.4"/>`; return uri(SVG(`<defs>${degradado('g', [[0, '#14082f'], [1, '#2a1650']])}</defs><rect width="800" height="1400" fill="url(#g)"/>${t}`)); } },
-  { id: 'liso', nombre: 'Liso', css: () => 'linear-gradient(#07061c,#16143a)' }
+  { id: 'liso', nombre: 'Liso', css: () => 'linear-gradient(#061f18,#0d3328)' }
 ];
 export const FONDO_PROPIO = 'propio';
 
