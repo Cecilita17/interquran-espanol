@@ -284,16 +284,16 @@ test('motor: «sólo guardadas» sólo precarga y reproduce las palabras guardad
   e.restaurar();
 });
 
-test('plan: recitación con palabras guardadas → traducción, recitación partida justo antes de cada palabra guardada con su significado en medio', () => {
+test('plan: recitación con palabras guardadas → se recita hasta el final de la palabra, se dice su significado y se repite esa palabra', () => {
   const g = { modo: MODOS.GUARDADAS, pausaMs: 0, pausaPalabraMs: 0 };
   // palabras: 0 → [0,500], 1 → [510,900], 2 → [910,1500]
-  assert.equal(tipos(construirPlan(ale({ guardadas: [2] }), g)), 'T R[0-910] S2 R[910-]', 'ej.: recita hasta rab, dice la traducción y sigue con la palabra');
-  assert.equal(tipos(construirPlan(ale({ guardadas: [1, 2] }), g)), 'T R[0-510] S1 R[510-910] S2 R[910-]');
-  assert.equal(tipos(construirPlan(ale({ guardadas: [2, 0] }), g)), 'T S0 R[0-910] S2 R[910-]', 'una palabra guardada al inicio: su significado antes de recitar (no queda un tramo vacío)');
-  assert.equal(tipos(construirPlan(ale({ guardadas: [1, 1, 9, -2] }), g)), 'T R[0-510] S1 R[510-]');
-  // pausas cortas alrededor del significado; pausa de bloque tras la traducción
+  assert.equal(tipos(construirPlan(ale({ guardadas: [2] }), g)), 'T R[0-1500] S2 R[910-]', 'ej.: recita hasta «al-ʿālamīn» incluida, dice el significado y recita «al-ʿālamīn» otra vez');
+  assert.equal(tipos(construirPlan(ale({ guardadas: [1] }), g)), 'T R[0-900] S1 R[510-]', 'tras el significado se repite la palabra y sigue el resto');
+  assert.equal(tipos(construirPlan(ale({ guardadas: [1, 2] }), g)), 'T R[0-900] S1 R[510-1500] S2 R[910-]');
+  assert.equal(tipos(construirPlan(ale({ guardadas: [2, 0] }), g)), 'T R[0-500] S0 R[0-1500] S2 R[910-]', 'orden de aparición; la 1.ª palabra se pronuncia completa antes de su significado');
+  assert.equal(tipos(construirPlan(ale({ guardadas: [1, 1, 9, -2] }), g)), 'T R[0-900] S1 R[510-]');
   const c = construirPlan(ale({ guardadas: [2] }), { ...g, pausaMs: 400, pausaPalabraMs: 120 });
-  assert.equal(tipos(c), 'T _ R[0-910] _ S2 _ R[910-]'); assert.deepEqual(c.pasos.filter(x => x.tipo === 'pausa').map(x => x.ms), [400, 120, 120]);
+  assert.equal(tipos(c), 'T _ R[0-1500] _ S2 _ R[910-]'); assert.deepEqual(c.pasos.filter(x => x.tipo === 'pausa').map(x => x.ms), [400, 120, 120]);
 });
 test('plan: recitación con palabras guardadas — casos sin intercalar (se recita completa y se avisa)', () => {
   const g = { modo: MODOS.GUARDADAS, pausaMs: 0, pausaPalabraMs: 0 };
@@ -301,16 +301,16 @@ test('plan: recitación con palabras guardadas — casos sin intercalar (se reci
   const noFiable = construirPlan(ale({ guardadas: [1], palabrasFiables: false, clips: null }), g); assert.equal(tipos(noFiable), 'T R'); assert.match(noFiable.avisos[0], /segmentación fiable/);
   assert.equal(tipos(construirPlan(ale({ guardadas: [1] }), { ...g, glosas: false })), 'T R', 'sin glosas no hay significados que intercalar');
   assert.equal(tipos(construirPlan(ale({ guardadas: [1], significados: ['a', '', 'c'] }), g)), 'T R', 'palabra guardada sin significado: no se intercala');
-  assert.equal(tipos(construirPlan(ale({ guardadas: [2] }), { ...g, traduccion: false })), 'R[0-910] S2 R[910-]');
+  assert.equal(tipos(construirPlan(ale({ guardadas: [2] }), { ...g, traduccion: false })), 'R[0-1500] S2 R[910-]');
   // repeticiones por aleya: se repite todo el recorrido intercalado
-  const r = construirPlan(ale({ guardadas: [2] }), { ...g, repAleya: 2 }); assert.equal(tipos(r), 'T R[0-910] S2 R[910-] R[0-910] S2 R[910-]');
+  const r = construirPlan(ale({ guardadas: [2] }), { ...g, repAleya: 2 }); assert.equal(tipos(r), 'T R[0-1500] S2 R[910-] R[0-1500] S2 R[910-]');
 });
 test('motor: recitación con palabras guardadas ejecuta tramos reales y el significado en el punto exacto', async () => {
   const e = entorno({ prefs: { modo: MODOS.GUARDADAS, autoavance: false }, datos: () => ale({ guardadas: [2], urlsSignificado: ['g1', 'g2', 'g3'] }) });
   const pre = []; e.controlador.precargar = u => pre.push(...u);
   await e.motor.reproducir(0); await e.asentar();
   for (let k = 0; k < 4; k++) { e.terminar(); await e.asentar(); }
-  assert.deepEqual(e.log.filter(x => !x.startsWith('cancelar')), ['traduccion', 'clip:0-910', 'traduccion', 'clip:910-null'], 'traducción · recitación hasta la palabra · significado (voz) · recitación desde la palabra');
+  assert.deepEqual(e.log.filter(x => !x.startsWith('cancelar')), ['traduccion', 'clip:0-1500', 'traduccion', 'clip:910-null'], 'traducción · recitación hasta el final de la palabra · significado (voz) · recitación que vuelve a la palabra');
   assert.ok(pre.includes('g3') && !pre.includes('g1'), 'sólo se precarga el significado de la palabra guardada');
   assert.equal(e.motor.estado, 'terminado');
   e.restaurar();

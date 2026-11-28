@@ -578,11 +578,11 @@ await prueba('la última aleya usada se comparte con el lector en ambos sentidos
   await p.ctx.close();
 });
 
-await prueba('modo «recitación con mis palabras»: traducción → recitación que se detiene antes de cada palabra amarilla, dice su significado y sigue en esa palabra', async () => {
+await prueba('modo «recitación con mis palabras»: traducción → recitación hasta el final de la palabra amarilla → su significado → la misma palabra otra vez y el resto', async () => {
   peticiones.tts.length = 0; peticiones.ttsGlosa.length = 0; peticiones.ttsAr.length = 0;
   const p = await pagina({ preparar: () => { if (!localStorage.getItem('qwords')) localStorage.setItem('qwords', JSON.stringify({ '1:1:3': { sura: 1, aleya: 1, pos: 3, ar: 'x' }, '1:3:1': { sura: 1, aleya: 3, pos: 1, ar: 'z' } })); } });
   await modo(p, 'recitacion-guardadas'); await ajustes(p, { autoavance: false });
-  assert.deepEqual(await p.evaluate(() => window.__escucha.motor.plan.filter(x => x.tipo !== 'pausa').map(x => x.tipo + (x.i ?? '') + (x.desdeMs !== undefined ? `[${x.desdeMs}-${x.hastaMs ?? ''}]` : ''))), ['traduccion', 'tramo[0-560]', 'significado2', 'tramo[560-]'], 'cortes en las marcas reales (la palabra 3 empieza en 560 ms)');
+  assert.deepEqual(await p.evaluate(() => window.__escucha.motor.plan.filter(x => x.tipo !== 'pausa').map(x => x.tipo + (x.i ?? '') + (x.desdeMs !== undefined ? `[${x.desdeMs}-${x.hastaMs ?? ''}]` : ''))), ['traduccion', 'tramo[0-830]', 'significado2', 'tramo[560-]'], 'recita hasta el final de la palabra 3 (830 ms), dice el significado y vuelve a empezar en ella (560 ms)');
   await p.evaluate(() => window.__escucha.motor.actualizarPrefs({ pausaMs: 100, pausaPalabraMs: 100 }));
   await p.click('#play'); await esperarEstado(p, 'terminado', 30000);
   const corridas = []; for (const x of await muestras(p)) {
@@ -593,10 +593,10 @@ await prueba('modo «recitación con mis palabras»: traducción → recitación
   }
   assert.deepEqual(corridas.map(c => c.k), ['trad', 'recit', 's3', 'recit'], 'traducción → recitación → significado → recitación');
   const [, a, g, b] = corridas;
-  assert.ok(a.t0 < 120 && a.t1 >= 500 && a.t1 <= 640, `la primera recitación va de 0 a la marca de la palabra 3 (560 ms): ${a.t0.toFixed(0)}–${a.t1.toFixed(0)}`);
-  assert.deepEqual([...a.acts].filter(x => x >= 0).sort(), [0, 1], 'sincronía: palabras 1 y 2 resaltadas');
+  assert.ok(a.t0 < 120 && a.t1 >= 760 && a.t1 <= 900, `la primera recitación llega hasta el FINAL de la palabra 3 (830 ms): ${a.t0.toFixed(0)}–${a.t1.toFixed(0)}`);
+  assert.deepEqual([...a.acts].filter(x => x >= 0).sort(), [0, 1, 2], 'sincronía: palabras 1, 2 y la guardada (3) resaltadas; la guardada se pronuncia completa');
   assert.deepEqual([...g.acts], [2], 'mientras suena el significado está resaltada la palabra guardada');
-  assert.ok(b.t0 >= 460 && b.t0 <= 800, `la recitación se reanuda en la palabra guardada: ${b.t0.toFixed(0)}`); assert.ok(b.t1 >= 1000, 'y llega hasta el final de la aleya');
+  assert.ok(b.t0 >= 460 && b.t0 <= 700, `la recitación vuelve a la palabra guardada (560 ms): ${b.t0.toFixed(0)}`); assert.ok(b.t1 >= 1000, 'y llega hasta el final de la aleya');
   assert.deepEqual([...b.acts].filter(x => x >= 0).sort(), [2, 3]);
   // (la secuencia anterior ya prueba que no suena la voz árabe sintética: la palabra que se oye es la recitada)
   // Aleya sin palabras guardadas (1:2) y aleya sin segmentación fiable (1:3 con Alafasy): se recita completa y se avisa

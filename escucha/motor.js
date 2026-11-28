@@ -32,8 +32,9 @@ export const PREFS_MOTOR = {
   velocidad: 1
 };
 
-// Modo «recitación con palabras guardadas»: la recitación auténtica se parte en tramos justo en el inicio de cada palabra
-// guardada (marca real de Quran.com); antes de cada una se dice su significado y la recitación se reanuda en esa palabra.
+// Modo «recitación con palabras guardadas»: la recitación auténtica se recita hasta el FINAL de cada palabra guardada (marca real
+// de Quran.com, incluida su cola natural), se dice su significado y la recitación vuelve a empezar en esa MISMA palabra y sigue.
+// Ej.: guardada «al-ʿālamīn» → «al-ḥamdu lillāhi rabbi al-ʿālamīn» · significado · «al-ʿālamīn».
 // Devuelve una función (rep, de) que produce los pasos de UNA pasada; o null si no se puede intercalar
 // (sin palabras guardadas con significado o sin segmentación fiable) y entonces se recita la aleya completa.
 function tramosConGuardadas(aleya, p, avisos) {
@@ -46,12 +47,13 @@ function tramosConGuardadas(aleya, p, avisos) {
     const pasos = [];
     let desde = 0;
     for (const i of marcadas) {
-      const hasta = aleya.clips[i].ini;
-      if (hasta - desde >= 120) { pasos.push({ tipo: 'tramo', desdeMs: desde, hastaMs: hasta, rep, de, primero: !pasos.length && rep === 1 }); desde = hasta; }
-      pasos.push({ tipo: 'pausa', ms: p.pausaPalabraMs, corta: true }, { tipo: 'significado', i }, { tipo: 'pausa', ms: p.pausaPalabraMs, corta: true });
+      const { ini, fin } = aleya.clips[i];
+      pasos.push({ tipo: 'tramo', desdeMs: desde, hastaMs: fin, rep, de, primero: !pasos.length && rep === 1 });
+      pasos.push({ tipo: 'pausa', ms: p.pausaPalabraMs }, { tipo: 'significado', i }, { tipo: 'pausa', ms: p.pausaPalabraMs });
+      desde = ini; // la recitación se reanuda en la misma palabra
     }
-    pasos.push({ tipo: 'tramo', desdeMs: desde, hastaMs: null, rep, de, primero: !pasos.some(x => x.tipo === 'tramo') && rep === 1 });
-    return pasos.filter((x, k, a) => !(x.tipo === 'pausa' && (!(x.ms > 0) || k === 0 || a[k - 1]?.tipo === 'pausa')));
+    pasos.push({ tipo: 'tramo', desdeMs: desde, hastaMs: null, rep, de });
+    return pasos.filter((x, k, a) => !(x.tipo === 'pausa' && (!(x.ms > 0) || a[k - 1]?.tipo === 'pausa')));
   };
 }
 
