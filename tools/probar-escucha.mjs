@@ -446,6 +446,30 @@ for (const [ancho, alto, nombre] of [[320, 568, 'iPhone SE / 320 px'], [360, 640
   });
 }
 
+for (const [ancho, alto] of [[360, 782], [360, 800], [412, 915], [320, 568], [390, 844], [640, 360]]) await prueba(`la última fila de palabras nunca queda bajo la barra de controles (${ancho}×${alto}, traducción larga, con y sin aviso)`, async () => {
+  const p = await pagina({ ancho, alto, url: '/escucha.html?s=33&a=26' });
+  await p.evaluate(() => { document.getElementById('traduccion').textContent = 'Hizo bajar de sus fortalezas a los de la gente de la Escritura que habían apoyado a aquéllos. Sembró el terror en sus corazones. A unos matasteis, a otros les hicisteis cautivos.'; });
+  const medir = () => p.evaluate(() => { const r = id => { const b = document.getElementById(id).getBoundingClientRect(); return { top: b.top, bottom: b.bottom }; }, pan = document.getElementById('panelPalabras'); const u = [...document.querySelectorAll('.pal')].at(-1).getBoundingClientRect(); return { ih: innerHeight, app: r('app'), panel: r('panelPalabras'), barra: r('controles'), ultima: { top: u.top, bottom: u.bottom }, hay: pan.scrollHeight > pan.clientHeight }; });
+  // Estructura: el contenedor va fijo al viewport real (no a 100dvh, que en Android con barra de navegación puede medir más que el área
+  // visible y metía el panel debajo de la barra) y la barra de controles está EN el flujo, así que el panel no puede quedar bajo ella.
+  const css = fs.readFileSync(path.join(root, 'escucha/escucha.css'), 'utf8'), reglaApp = /#app\{[^}]*\}/.exec(css)[0];
+  assert.ok(!/\d(d|s|l)?vh/.test(reglaApp), '#app no usa unidades vh/dvh: ' + reglaApp.slice(0, 120));
+  assert.deepEqual(await p.evaluate(() => ({ app: getComputedStyle(document.getElementById('app')).position, barra: getComputedStyle(document.getElementById('controles')).position, hijo: document.getElementById('app').contains(document.getElementById('controles')) })), { app: 'fixed', barra: 'relative', hijo: true });
+  for (const variante of ['normal', 'aviso']) {
+    if (variante === 'aviso') await p.evaluate(() => { const a = document.getElementById('aviso'); a.textContent = 'Esta aleya no tiene una segmentación fiable para este recitador: se recita completa, sin intercalar las palabras guardadas.'; a.hidden = false; });
+    await p.evaluate(() => { const pan = document.getElementById('panelPalabras'); pan.style.scrollBehavior = 'auto'; pan.scrollTop = 0; });
+    let m = await medir();
+    assert.ok(Math.abs(m.app.top) < 1 && Math.abs(m.app.bottom - m.ih) < 1, `[${variante}] la app ocupa exactamente el área visible: ${m.app.top}–${m.app.bottom} de ${m.ih}`);
+    assert.ok(m.panel.bottom <= m.barra.top - 4, `[${variante}] el panel termina antes de la barra: ${m.panel.bottom} vs ${m.barra.top}`);
+    assert.ok(m.barra.bottom <= m.ih + 0.5, `[${variante}] la barra está dentro de la pantalla`);
+    await p.evaluate(() => { const pan = document.getElementById('panelPalabras'); pan.scrollTop = pan.scrollHeight; });
+    m = await medir();
+    assert.ok(m.ultima.bottom <= m.panel.bottom - 6 && m.ultima.top >= m.panel.top, `[${variante}] la última fila se ve completa al llegar al final: ${m.ultima.top.toFixed(0)}–${m.ultima.bottom.toFixed(0)} dentro de ${m.panel.top.toFixed(0)}–${m.panel.bottom.toFixed(0)}`);
+    assert.ok(m.ultima.bottom <= m.barra.top - 6, `[${variante}] y queda por encima de la barra`);
+  }
+  await p.ctx.close();
+});
+
 await prueba('configuración: fondo decorativo y desenfoque, interruptores independientes', async () => {
   const p = await pagina();
   await p.click('#ajustesBtn');
