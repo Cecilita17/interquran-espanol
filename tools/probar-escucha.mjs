@@ -124,9 +124,11 @@ function servir() {
 
 // Divide el muestreo de una aleya en: tramo previo (recitación normal) · superposición (palabra a volumen bajo + voz) · recitación que continúa.
 function fases(m) {
-  const sonando = m.filter(x => !x.p && /001001/.test(x.u)), bajo = x => x.v < 0.4;
-  const i0 = sonando.findIndex(bajo); if (i0 < 0) return null;
-  let i1 = i0; while (i1 + 1 < sonando.length && bajo(sonando[i1 + 1])) i1++;
+  const sonando = m.filter(x => !x.p && /001001/.test(x.u)), meseta = x => Math.abs(x.v - 0.24) < 0.04;   // la superposición es una meseta de volumen (24 %); el fundido de salida del tramo anterior sólo la cruza un instante
+  let mejor = null, ini = -1;
+  for (let i = 0; i <= sonando.length; i++) { const dentro = i < sonando.length && meseta(sonando[i]); if (dentro && ini < 0) ini = i; if (!dentro && ini >= 0) { if (!mejor || i - ini > mejor[1] - mejor[0]) mejor = [ini, i - 1]; ini = -1; } }
+  if (!mejor) return null;
+  const [i0, i1] = mejor;
   const previo = sonando.slice(0, i0).filter(x => x.v === 1), solapa = sonando.slice(i0, i1 + 1), despues = sonando.slice(i1 + 1).filter(x => x.v === 1);
   const voz = m.filter(x => !x.p2 && /tts-glosa/.test(x.u2));
   return { previo, solapa, despues, voz, mezcla: solapa.filter(x => !x.p2 && /tts-glosa/.test(x.u2)) };
