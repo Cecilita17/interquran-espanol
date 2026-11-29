@@ -192,6 +192,8 @@ export function crearControlador({ elemento = new Audio(), sintesis = globalThis
     }
     while (cache.size > 60) { const k = cache.keys().next().value, e = cache.get(k); if (e?.blob && el.src !== e.blob) URL.revokeObjectURL(e.blob); cache.delete(k); }
   }
+  // Posición (ms) dentro de la grabación si hay un clip en curso o en pausa; null si no.
+  function tiempoMs() { return actual?.tipo === 'clip' ? el.currentTime * 1000 : null; }
   function pausar() { actual?.pausar?.(); }
   function reanudar() { actual?.reanudar?.(); }
   function cancelar() {
@@ -199,5 +201,5 @@ export function crearControlador({ elemento = new Audio(), sintesis = globalThis
     try { if (op.tipo === 'local') sintesis?.cancel(); else el.pause(); } catch (e) {}
     terminar(op, 'cancelado');
   }
-  return { desbloquear, precargar, reproducirClip, hablar, hablarLocal, pausar, reanudar, cancelar, velocidad(v) { velocidad = v; el.playbackRate = v; }, elemento: el };
+  return { desbloquear, precargar, tiempoMs, reproducirClip, hablar, hablarLocal, pausar, reanudar, cancelar, velocidad(v) { velocidad = v; el.playbackRate = v; }, elemento: el };
 }

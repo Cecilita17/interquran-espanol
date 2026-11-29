@@ -126,8 +126,8 @@ function tocarPalabra(el) {
   if (guardada === null) return mostrarAviso('No se pudo guardar la palabra en este dispositivo.', true);
   el.classList.toggle('guardada', guardada); el.setAttribute('aria-pressed', String(guardada));
   mostrarAviso(guardada ? 'Palabra guardada' : 'Palabra quitada de las guardadas', true);
-  // Con «sólo guardadas», el plan depende de lo guardado: en pausa se rehace al instante; sonando, se aplica la próxima vez que se cargue la aleya.
-  if (((prefs.soloGuardadas && prefs.modo === MODOS.COMBINADA) || prefs.modo === MODOS.GUARDADAS) && motor && motor.estado !== 'reproduciendo') motor.recargarDatos();
+  // Con «sólo guardadas» / «recitación con mis palabras» el plan depende de lo guardado: en pausa se rehace conservando el punto exacto; sonando, se aplica en la próxima pasada.
+  if ((prefs.soloGuardadas && prefs.modo === MODOS.COMBINADA) || prefs.modo === MODOS.GUARDADAS) motor?.replanificar({ guardadas: posicionesGuardadas(sura, datosActual.aleya) });   // sin reiniciar: sigue donde estabas
 }
 $('palabras').addEventListener('click', e => { const el = e.target.closest('.pal'); if (el && !getSelection().toString()) tocarPalabra(el); });
 $('palabras').addEventListener('keydown', e => { const el = e.target.closest('.pal'); if (el && (e.key === 'Enter' || e.code === 'Space')) { e.preventDefault(); e.stopPropagation(); tocarPalabra(el); } });
@@ -224,6 +224,7 @@ function alEvento(ev) {
       actualizarSesionMultimedia(); $('progreso').firstElementChild.style.width = '0';
       break;
     }
+    case 'plan': avisoPlan = ev.avisos; break;   // plan rehecho sin reiniciar la aleya: el aviso nuevo se muestra al terminar el mensaje breve de «Palabra guardada»
     case 'paso':
       pintarSubtitulo(etiquetaPaso(ev.paso, ev.de, datosActual?.nPalabras || 0));
       $('progreso').firstElementChild.style.width = (100 * ev.indice / Math.max(1, ev.de)) + '%';

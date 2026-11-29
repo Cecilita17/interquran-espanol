@@ -100,7 +100,9 @@ function entorno({ total = 3, datos = i => ale({ clave: '1:' + (i + 1) }), prefs
     if (d.alTiempo) o.alTiempo = d.alTiempo;
   });
   const velocidades = [];
+  let tiempo = null;
   const controlador = {
+    tiempoMs: () => tiempo,
     reproducirClip: d => op(`clip:${d.desdeMs}-${d.hastaMs}`, d),
     hablar: d => { velocidades.push(d.velocidad); return op(d.lang === 'ar-SA' ? 'arabe:' + d.url : 'traduccion', d); }, hablarLocal: d => { velocidades.push(d.velocidad); return op('significado:' + d.texto, d); },
     pausar() { pausado = true; log.push('pausar'); }, reanudar() { pausado = false; log.push('reanudar'); },
@@ -109,7 +111,7 @@ function entorno({ total = 3, datos = i => ale({ clave: '1:' + (i + 1) }), prefs
   const terminar = (r = 'ok') => { const a = activa; assert.ok(a, 'no hay audio activo'); activa = null; a.res(r); };
   const asentar = async () => { for (let i = 0; i < 20; i++) await Promise.resolve(); };
   const motor = crearMotor({ controlador, total, obtenerAleya: async i => datos(i), alEvento: e => eventos.push(e), temporizador, prefs: { pausaMs: 0, pausaPalabraMs: 0, ...prefs } });
-  return { motor, log, eventos, controlador, velocidades, terminar, asentar, adelantar, get activa() { return activa; }, get pausado() { return pausado; }, restaurar: () => { Date.now = orig; } };
+  return { motor, log, eventos, controlador, velocidades, ponerTiempo: t => { tiempo = t; }, terminar, asentar, adelantar, get activa() { return activa; }, get pausado() { return pausado; }, restaurar: () => { Date.now = orig; } };
 }
 
 test('motor: ejecuta el plan paso a paso sin solapes', async () => {
@@ -333,4 +335,42 @@ test('plan: palabras guardadas seguidas forman un grupo (recitación del grupo �
   const c = construirPlan(cuatro({ guardadas: [1, 2] }), { ...g, pausaMs: 400, pausaPalabraMs: 120 });
   assert.equal(tipos(c), 'T _ R[0-1400] _ S1 _ S2 _ R[510-]'); assert.deepEqual(c.pasos.filter(x => x.tipo === 'pausa').map(x => x.ms), [400, 120, 120, 120]);
   assert.equal(tipos(construirPlan(cuatro({ guardadas: [1, 2] }), { ...g, repAleya: 2 })), 'T R[0-1400] S1 S2 R[510-] R[0-1400] S1 S2 R[510-]');
+});
+
+test('motor: marcar una palabra en pausa NO reinicia la aleya: sigue desde el mismo instante de la recitación y aplica el plan nuevo', async () => {
+  const e = entorno({ prefs: { modo: MODOS.GUARDADAS, autoavance: false }, datos: () => ale({ guardadas: [2], urlsSignificado: ['g1', 'g2', 'g3'] }) });
+  await e.motor.reproducir(0); await e.asentar();
+  e.terminar(); await e.asentar();                                  // termina la traducción → empieza el tramo [0-1500]
+  assert.equal(e.log.at(-1), 'clip:0-1500');
+  e.ponerTiempo(700); e.motor.pausar(); await e.asentar();
+  const eventosAntes = e.eventos.filter(x => x.tipo === 'aleya').length;
+  e.motor.replanificar({ guardadas: [1, 2] });                       // el usuario marca la palabra 2 (seguida de la 3) con la escucha en pausa
+  await e.asentar();
+  assert.equal(e.motor.estado, 'pausado'); assert.equal(e.eventos.filter(x => x.tipo === 'aleya').length, eventosAntes, 'no se recarga ni se repinta la aleya');
+  assert.equal(e.motor.aleya, 0);
+  assert.deepEqual(e.motor.plan.filter(x => x.tipo !== 'pausa').map(x => x.tipo + (x.i ?? '') + (x.desdeMs !== undefined ? `[${x.desdeMs}-${x.hastaMs ?? ''}]` : '')), ['traduccion', 'tramo[0-1500]', 'significado1', 'significado2', 'tramo[510-]'], 'plan nuevo: las dos palabras forman un grupo');
+  e.motor.alternar(); await e.asentar();
+  assert.equal(e.log.at(-1), 'clip:700-1500', 'continúa desde 700 ms, no desde el principio');
+  assert.ok(!e.log.slice(-3).includes('traduccion') || e.log.at(-1) === 'clip:700-1500');
+  for (let k = 0; k < 4; k++) { e.terminar(); await e.asentar(); }
+  assert.deepEqual(e.log.filter(x => !x.startsWith('cancelar')).slice(-4), ['clip:700-1500', 'traduccion', 'traduccion', 'clip:510-null'], 'después, los dos significados y la recitación del grupo');
+  e.restaurar();
+});
+test('motor: re-plan en pausa — en la traducción la conserva; en un significado lo retoma; sonando no toca el plan', async () => {
+  // a) pausa durante la traducción: sigue la MISMA operación (no se reinicia) y luego rige el plan nuevo
+  let e = entorno({ prefs: { modo: MODOS.GUARDADAS, autoavance: false }, datos: () => ale({ guardadas: [2] }) });
+  await e.motor.reproducir(0); await e.asentar(); e.motor.pausar(); await e.asentar();
+  const llamadas = e.log.length; e.motor.replanificar({ guardadas: [0] }); await e.asentar();
+  assert.equal(e.log.length, llamadas, 'no se cancela ni se relanza la traducción'); e.motor.alternar(); await e.asentar();
+  e.terminar(); await e.asentar(); assert.equal(e.log.at(-1), 'clip:0-500', 'tras la traducción rige el plan nuevo (palabra 1 guardada)'); e.restaurar();
+  // b) pausa durante un significado: se retoma ese mismo significado
+  e = entorno({ prefs: { modo: MODOS.GUARDADAS, autoavance: false }, datos: () => ale({ guardadas: [2] }) });
+  await e.motor.reproducir(0); await e.asentar(); e.terminar(); await e.asentar(); e.ponerTiempo(1500); e.terminar(); await e.asentar();
+  assert.equal(e.log.at(-1), 'significado:c'); e.motor.pausar(); await e.asentar();
+  e.motor.replanificar({ guardadas: [1, 2] }); await e.asentar(); e.motor.alternar(); await e.asentar();
+  assert.equal(e.log.at(-1), 'significado:c', 'sigue en el significado de la palabra 3'); e.restaurar();
+  // c) sonando: el plan no cambia (lo nuevo vale desde la próxima pasada)
+  e = entorno({ prefs: { modo: MODOS.GUARDADAS, autoavance: false }, datos: () => ale({ guardadas: [2] }) });
+  await e.motor.reproducir(0); await e.asentar();
+  const antes = JSON.stringify(e.motor.plan); e.motor.replanificar({ guardadas: [0, 1, 2] }); assert.equal(JSON.stringify(e.motor.plan), antes); assert.equal(e.motor.estado, 'reproduciendo'); e.restaurar();
 });

@@ -682,6 +682,46 @@ await prueba('palabras guardadas seguidas = un grupo: recitación del grupo → 
   assert.deepEqual(p.errores, []); await p.ctx.close();
 });
 
+await prueba('marcar una palabra en amarillo con la escucha en pausa NO reinicia la aleya: sigue desde el mismo punto, sin repintar ni mover el panel', async () => {
+  const p = await pagina({ preparar: () => { if (!localStorage.getItem('qwords')) localStorage.setItem('qwords', JSON.stringify({ '1:1:3': { sura: 1, aleya: 1, pos: 3, ar: 'x' } })); } });
+  await modo(p, 'recitacion-guardadas'); await ajustes(p, { autoavance: false });
+  await p.evaluate(() => { window.__escucha.motor.actualizarPrefs({ pausaMs: 50, pausaPalabraMs: 50 }); });
+  await p.evaluate(() => document.querySelector('.pal').setAttribute('data-marca', 'si'));
+  await p.click('#play');
+  await p.waitForFunction(() => /001001/.test(window.__escucha.controlador.elemento.getAttribute('data-origen') || window.__escucha.controlador.elemento.getAttribute('data-url') || '') && window.__escucha.controlador.elemento.currentTime > 0.35 && !window.__escucha.controlador.elemento.paused, null, { timeout: 15000 });
+  await p.click('#play'); await esperarEstado(p, 'pausado');                       // pausa en mitad de la primera recitación
+  const t0 = await p.evaluate(() => window.__escucha.controlador.elemento.currentTime * 1000);
+  assert.ok(t0 > 300 && t0 < 800, 'pausado a mitad de la recitación: ' + t0.toFixed(0));
+  await p.click('.pal >> nth=1');                                                 // marca la palabra 2 (queda seguida de la 3: un grupo)
+  assert.equal(await p.evaluate(() => window.__escucha.motor.aleya), 0); assert.equal(await p.evaluate(() => window.__escucha.motor.estado), 'pausado');
+  assert.equal(await p.evaluate(() => document.querySelector('.pal').getAttribute('data-marca')), 'si', 'las palabras no se repintaron (no se recargó la aleya)');
+  assert.deepEqual(await p.evaluate(() => window.__escucha.motor.plan.filter(x => x.tipo === 'significado').map(x => x.i)), [1, 2], 'el plan ya incluye la palabra recién marcada (grupo 2 y 3)');
+  assert.ok(Math.abs(await p.evaluate(() => window.__escucha.controlador.elemento.currentTime * 1000) - t0) < 60, 'la posición del audio se conserva');
+  const n0 = (await muestras(p)).length;
+  await p.click('#play'); await esperarEstado(p, 'terminado', 30000);
+  const corridas = []; for (const x of (await muestras(p)).slice(n0)) {
+    if (x.p) continue;
+    const k = /tts-glosa\?.*w=(\d)/.exec(x.u) ? 's' + /w=(\d)/.exec(x.u)[1] : x.u.includes('/api/tts?') ? 'trad' : /001001/.test(x.u) ? 'recit' : x.u === 'silencio' ? null : x.u;
+    if (!k) continue; const u = corridas.at(-1);
+    if (u && u.k === k) { u.t0 = Math.min(u.t0, x.t); u.t1 = Math.max(u.t1, x.t); } else corridas.push({ k, t0: x.t, t1: x.t });
+  }
+  assert.deepEqual(corridas.map(c => c.k), ['recit', 's2', 's3', 'recit'], 'continúa la recitación (sin repetir la traducción), luego los dos significados y la recitación del grupo');
+  assert.ok(corridas[0].t0 >= t0 - 80, `la recitación continúa desde donde estaba (${t0.toFixed(0)} ms), no desde el principio: empezó en ${corridas[0].t0.toFixed(0)}`);
+  assert.ok(corridas[0].t1 >= 760 && corridas[0].t1 <= 870, 'y llega al final de la palabra 3 (820 ms)'); assert.ok(corridas[3].t0 >= 200 && corridas[3].t0 <= 450, 'luego vuelve al inicio del grupo (palabra 2, 290 ms)');
+  assert.deepEqual(p.errores, []); await p.ctx.close();
+});
+
+await prueba('marcar una palabra no mueve el panel de palabras (aleya larga con desplazamiento)', async () => {
+  const p = await pagina({ ancho: 360, alto: 640, url: '/escucha.html?s=33&a=26' });
+  await modo(p, 'recitacion-guardadas');
+  await p.evaluate(() => { const pan = document.getElementById('panelPalabras'); pan.style.scrollBehavior = 'auto'; pan.scrollTop = 200; });
+  const antes = await p.evaluate(() => document.getElementById('panelPalabras').scrollTop); assert.ok(antes > 50, 'el panel tiene desplazamiento: ' + antes);
+  await p.click('.pal >> nth=9');
+  assert.equal(await p.evaluate(() => document.getElementById('panelPalabras').scrollTop), antes, 'el panel conserva su desplazamiento');
+  assert.ok(await p.evaluate(() => document.querySelectorAll('.pal')[9].classList.contains('guardada')));
+  await p.ctx.close();
+});
+
 await prueba('selector de sura y aleya', async () => {
   const p = await pagina(); await p.click('#suraBtn'); await p.fill('#buscar', 'ikhlas'); assert.equal(await p.locator('.sura-op').count(), 1);
   await p.click('.sura-op'); await p.waitForFunction(() => /Al-Ikhlas/.test(document.getElementById('tituloSura').textContent) && window.__escucha.motor.estado === 'pausado');

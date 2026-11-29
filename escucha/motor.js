@@ -146,7 +146,7 @@ const firmaPlan = p => [p.modo, p.repPalabra, p.repAleya, p.pausaMs, p.pausaPala
 export function crearMotor({ controlador, obtenerAleya, total, alEvento = () => {}, prefs = {}, temporizador = { set: (f, ms) => setTimeout(f, ms), clear: id => clearTimeout(id) } }) {
   const m = {
     estado: 'inactivo', aleya: 0, paso: 0, plan: null, datos: null, prefs: { ...PREFS_MOTOR, ...prefs },
-    gen: 0, total, quiereReproducir: false
+    gen: 0, total, quiereReproducir: false, reanudarEnMs: null
   };
   let pausaGap = null; // { id, resta, inicio, resolver }
   let corriendo = false; // hay un bucle de reproducción vivo
@@ -199,8 +199,9 @@ export function crearMotor({ controlador, obtenerAleya, total, alEvento = () => 
           const k = a ? a.desde + ':' + a.hasta : '';
           if (k !== ultima) { ultima = k; emitir({ tipo: 'palabra', palabra: a }); }
         };
+        const desdeReanudar = m.reanudarEnMs; m.reanudarEnMs = null; // tras un re-plan en pausa: sigue desde donde se quedó, no desde el inicio del tramo
         if (paso.tipo === 'recitacion') emitir({ tipo: 'palabra', palabra: null });
-        const r = await controlador.reproducirClip({ url: d.urlAudio, urlsAlt: d.urlsAlt, desdeMs: paso.desdeMs ?? 0, hastaMs: paso.hastaMs ?? null, velocidad: m.prefs.velocidad, alTiempo: rangos ? alTiempo : null, fundidoMs: paso.hastaMs != null ? FUNDIDO_CORTE_MS : 0 });
+        const r = await controlador.reproducirClip({ url: d.urlAudio, urlsAlt: d.urlsAlt, desdeMs: desdeReanudar ?? paso.desdeMs ?? 0, hastaMs: paso.hastaMs ?? null, velocidad: m.prefs.velocidad, alTiempo: rangos ? alTiempo : null, fundidoMs: paso.hastaMs != null ? FUNDIDO_CORTE_MS : 0 });
         return r;
       }
       default: return 'ok';
@@ -340,7 +341,26 @@ export function crearMotor({ controlador, obtenerAleya, total, alEvento = () => 
       if ('velocidad' in nuevas) controlador.velocidad?.(m.prefs.velocidad);
     },
     // Rebusca los datos de la aleya actual (p. ej. al cambiar de recitador) sin perder el estado.
-    recargarDatos() { return api.irA(m.aleya); }
+    recargarDatos() { return api.irA(m.aleya); },
+    // Actualiza los datos de la aleya actual (p. ej. las palabras guardadas) SIN reiniciarla. Sonando: se aplica en la próxima pasada. En pausa
+    // se rehace el plan y se conserva el punto exacto: si estaba en la recitación sigue desde ese mismo instante, si estaba en un significado
+    // lo retoma, si estaba en la traducción la continúa.
+    replanificar(extra = {}) {
+      if (!m.datos || !m.plan) return;
+      m.datos = { ...m.datos, ...extra };
+      if (m.estado !== 'pausado') return;
+      const { pasos, avisos } = construirPlan(m.datos, m.prefs), actual = m.plan[m.paso];
+      let paso = null, desde = null, cancelar = true;
+      if (actual?.tipo === 'traduccion' && pasos[m.paso]?.tipo === 'traduccion') { paso = m.paso; cancelar = false; }   // la traducción en pausa sigue su curso
+      else if (actual?.tipo === 'tramo' || actual?.tipo === 'recitacion') {
+        const t = controlador.tiempoMs?.();
+        if (t != null) { paso = pasos.findIndex(p => (p.tipo === 'tramo' || p.tipo === 'recitacion') && (p.desdeMs ?? 0) <= t && (p.hastaMs == null || t < p.hastaMs)); desde = t; }
+      } else if (actual?.tipo === 'significado') paso = pasos.findIndex(p => p.tipo === 'significado' && p.i === actual.i);
+      if (paso == null || paso < 0) return;                       // sin equivalencia clara: se deja el plan como está (lo nuevo vale desde la próxima pasada)
+      if (cancelar) cancelarPendiente();                          // el audio en pausa se descarta; el bucle se reabre en `paso` al reanudar
+      m.plan = pasos; m.paso = paso; m.reanudarEnMs = desde;
+      emitir({ tipo: 'plan', avisos, plan: pasos });
+    }
   };
   // `alternar` explícito (sin sorpresas de promesas).
   api.alternar = () => { if (m.estado === 'reproduciendo') api.pausar(); else if (m.estado === 'pausado' || m.estado === 'terminado') return api.reanudar(); else return api.reproducir(); };
