@@ -56,7 +56,7 @@ const MODOS_INFO = [
   [MODOS.TRADUCCION_RECITACION, 'Traducción + recitación', 'Primero la traducción en español y después la recitación completa.'],
   [MODOS.PALABRA, 'Palabra por palabra', 'Cada palabra: primero su significado en español y luego la palabra en árabe.'],
   [MODOS.COMBINADA, 'Combinada', 'Traducción, palabra por palabra y recitación completa.'],
-  [MODOS.GUARDADAS, 'Recitación con mis palabras', 'Traducción y recitación; cada palabra guardada en amarillo se recita completa, se dice su significado y se repite en la recitación, que continúa.'],
+  [MODOS.GUARDADAS, 'Recitación con mis palabras', 'Traducción y recitación; cada palabra guardada en amarillo (o grupo de palabras seguidas) se recita completa, se dice su significado y se repite en la recitación, que continúa.'],
   [MODOS.RECITACION, 'Sólo recitación', 'La recitación con las palabras resaltadas en sincronía.']
 ];
 

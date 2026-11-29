@@ -293,7 +293,7 @@ test('plan: recitación con palabras guardadas → se recita hasta el final de l
   // palabras: 0 → [0,500], 1 → [510,900], 2 → [910,1500]
   assert.equal(tipos(construirPlan(ale({ guardadas: [2] }), g)), 'T R[0-1500] S2 R[910-]', 'ej.: recita hasta «al-ʿālamīn» incluida, dice el significado y recita «al-ʿālamīn» otra vez');
   assert.equal(tipos(construirPlan(ale({ guardadas: [1] }), g)), 'T R[0-900] S1 R[510-]', 'tras el significado se repite la palabra y sigue el resto');
-  assert.equal(tipos(construirPlan(ale({ guardadas: [1, 2] }), g)), 'T R[0-900] S1 R[510-1500] S2 R[910-]');
+  assert.equal(tipos(construirPlan(ale({ guardadas: [1, 2] }), g)), 'T R[0-1500] S1 S2 R[510-]', 'dos palabras guardadas seguidas = un grupo: se recitan juntas, se traducen juntas y se vuelven a recitar juntas');
   assert.equal(tipos(construirPlan(ale({ guardadas: [2, 0] }), g)), 'T R[0-500] S0 R[0-1500] S2 R[910-]', 'orden de aparición; la 1.ª palabra se pronuncia completa antes de su significado');
   assert.equal(tipos(construirPlan(ale({ guardadas: [1, 1, 9, -2] }), g)), 'T R[0-900] S1 R[510-]');
   const c = construirPlan(ale({ guardadas: [2] }), { ...g, pausaMs: 400, pausaPalabraMs: 120 });
@@ -318,4 +318,19 @@ test('motor: recitación con palabras guardadas ejecuta tramos reales y el signi
   assert.ok(pre.includes('g3') && !pre.includes('g1'), 'sólo se precarga el significado de la palabra guardada');
   assert.equal(e.motor.estado, 'terminado');
   e.restaurar();
+});
+
+test('plan: palabras guardadas seguidas forman un grupo (recitación del grupo → sus significados → el grupo otra vez y el resto)', () => {
+  const g = { modo: MODOS.GUARDADAS, pausaMs: 0, pausaPalabraMs: 0 };
+  const cuatro = o => ale({ nPalabras: 4, clips: [{ ini: 0, fin: 500 }, { ini: 510, fin: 900 }, { ini: 910, fin: 1400 }, { ini: 1410, fin: 2000 }], significados: ['a', 'b', 'c', 'd'], ...o });
+  // Ej. 1:5 (iyyaka · na'budu · wa·iyyaka · nasta'inu) con las palabras 2 y 3 guardadas
+  assert.equal(tipos(construirPlan(cuatro({ guardadas: [1, 2] }), g)), 'T R[0-1400] S1 S2 R[510-]');
+  assert.equal(tipos(construirPlan(cuatro({ guardadas: [0, 1, 2] }), g)), 'T R[0-1400] S0 S1 S2 R[0-]', 'tres seguidas');
+  assert.equal(tipos(construirPlan(cuatro({ guardadas: [0, 1, 3] }), g)), 'T R[0-900] S0 S1 R[0-2000] S3 R[1410-]', 'un grupo y una palabra suelta: cada uno por separado');
+  assert.equal(tipos(construirPlan(cuatro({ guardadas: [0, 2] }), g)), 'T R[0-500] S0 R[0-1400] S2 R[910-]', 'no contiguas: no se agrupan');
+  assert.equal(tipos(construirPlan(cuatro({ guardadas: [2, 3] }), g)), 'T R[0-2000] S2 S3 R[910-]', 'grupo al final');
+  assert.equal(tipos(construirPlan(cuatro({ guardadas: [1, 2], significados: ['a', 'b', '', 'd'] }), g)), 'T R[0-900] S1 R[510-]', 'una guardada sin significado no entra al grupo');
+  const c = construirPlan(cuatro({ guardadas: [1, 2] }), { ...g, pausaMs: 400, pausaPalabraMs: 120 });
+  assert.equal(tipos(c), 'T _ R[0-1400] _ S1 _ S2 _ R[510-]'); assert.deepEqual(c.pasos.filter(x => x.tipo === 'pausa').map(x => x.ms), [400, 120, 120, 120]);
+  assert.equal(tipos(construirPlan(cuatro({ guardadas: [1, 2] }), { ...g, repAleya: 2 })), 'T R[0-1400] S1 S2 R[510-] R[0-1400] S1 S2 R[510-]');
 });

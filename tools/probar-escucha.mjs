@@ -636,6 +636,28 @@ await prueba('modo «recitación con mis palabras»: aparece en la lista y en el
   await p.ctx.close();
 });
 
+await prueba('palabras guardadas seguidas = un grupo: recitación del grupo → sus significados seguidos → el grupo otra vez y el resto', async () => {
+  const p = await pagina({ preparar: () => { if (!localStorage.getItem('qwords')) localStorage.setItem('qwords', JSON.stringify({ '1:1:2': { sura: 1, aleya: 1, pos: 2, ar: 'x' }, '1:1:3': { sura: 1, aleya: 1, pos: 3, ar: 'y' } })); } });
+  await modo(p, 'recitacion-guardadas'); await ajustes(p, { autoavance: false });
+  assert.deepEqual(await p.evaluate(() => window.__escucha.motor.plan.filter(x => x.tipo !== 'pausa').map(x => x.tipo + (x.i ?? '') + (x.desdeMs !== undefined ? `[${x.desdeMs}-${x.hastaMs ?? ''}]` : ''))), ['traduccion', 'tramo[0-820]', 'significado1', 'significado2', 'tramo[290-]'], 'recita hasta el final de la palabra 3, dice los significados de las palabras 2 y 3 seguidos y vuelve al inicio del grupo (palabra 2, 290 ms)');
+  await p.evaluate(() => window.__escucha.motor.actualizarPrefs({ pausaMs: 100, pausaPalabraMs: 100 }));
+  await p.click('#play'); await esperarEstado(p, 'terminado', 30000);
+  const corridas = []; for (const x of await muestras(p)) {
+    if (x.p) continue;
+    const k = /tts-glosa\?.*w=(\d)/.exec(x.u) ? 's' + /w=(\d)/.exec(x.u)[1] : x.u.includes('/api/tts?') ? 'trad' : /001001/.test(x.u) ? 'recit' : x.u === 'silencio' ? null : x.u;
+    if (!k) continue; const u = corridas.at(-1);
+    if (u && u.k === k) { u.t0 = Math.min(u.t0, x.t); u.t1 = Math.max(u.t1, x.t); u.acts.add(x.act); } else corridas.push({ k, t0: x.t, t1: x.t, acts: new Set([x.act]) });
+  }
+  assert.deepEqual(corridas.map(c => c.k), ['trad', 'recit', 's2', 's3', 'recit'], 'traducción → recitación del grupo → significado 2 → significado 3 → recitación desde el grupo');
+  const [, a, m2, m3, b] = corridas;
+  assert.ok(a.t1 >= 740 && a.t1 <= 870, `la primera recitación llega al final de la palabra 3 (820 ms): ${a.t1.toFixed(0)}`);
+  assert.deepEqual([...a.acts].filter(x => x >= 0).sort(), [0, 1, 2], 'recita las palabras 1 a 3');
+  assert.deepEqual([[...m2.acts], [...m3.acts]], [[1], [2]], 'cada significado resalta su palabra');
+  assert.ok(b.t0 >= 200 && b.t0 <= 450, `la recitación vuelve al INICIO del grupo (palabra 2, 290 ms): ${b.t0.toFixed(0)}`); assert.ok(b.t1 >= 1000);
+  assert.deepEqual([...b.acts].filter(x => x >= 0).sort(), [1, 2, 3], 'repite el grupo (2 y 3) y sigue con la 4');
+  assert.deepEqual(p.errores, []); await p.ctx.close();
+});
+
 await prueba('selector de sura y aleya', async () => {
   const p = await pagina(); await p.click('#suraBtn'); await p.fill('#buscar', 'ikhlas'); assert.equal(await p.locator('.sura-op').count(), 1);
   await p.click('.sura-op'); await p.waitForFunction(() => /Al-Ikhlas/.test(document.getElementById('tituloSura').textContent) && window.__escucha.motor.estado === 'pausado');

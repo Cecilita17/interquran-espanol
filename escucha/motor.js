@@ -35,8 +35,9 @@ export const PREFS_MOTOR = {
 };
 
 // Modo «recitación con palabras guardadas»: la recitación auténtica se recita hasta el FINAL de cada palabra guardada (marca real
-// de Quran.com, incluida su cola natural), se dice su significado y la recitación vuelve a empezar en esa MISMA palabra y sigue.
-// Ej.: guardada «al-ʿālamīn» → «al-ḥamdu lillāhi rabbi al-ʿālamīn» · significado · «al-ʿālamīn».
+// de Quran.com), se dice su significado y la recitación vuelve a empezar en esa MISMA palabra y sigue.
+// Las palabras guardadas CONTIGUAS forman un grupo: se recita el grupo entero, se dicen sus significados seguidos y la recitación vuelve
+// al inicio del grupo. Ej. (1:5, guardadas «na'budu» y «wa·iyyaka»): «iyyaka na'budu wa·iyyaka» · «adoramos… y solo a Ti» · «na'budu wa·iyyaka nasta'inu».
 // Devuelve una función (rep, de) que produce los pasos de UNA pasada; o null si no se puede intercalar
 // (sin palabras guardadas con significado o sin segmentación fiable) y entonces se recita la aleya completa.
 function tramosConGuardadas(aleya, p, avisos) {
@@ -45,14 +46,18 @@ function tramosConGuardadas(aleya, p, avisos) {
   if (!aleya.palabrasFiables || !aleya.clips) { avisos.push('Esta aleya no tiene una segmentación fiable para este recitador: se recita completa, sin intercalar las palabras guardadas.'); return null; }
   const marcadas = p.glosas ? guardadas.filter(i => String(aleya.significados?.[i] || '').trim()) : [];
   if (!marcadas.length) return null;
+  // Grupos de palabras guardadas contiguas (posiciones consecutivas).
+  const grupos = [];
+  for (const i of marcadas) { const g = grupos.at(-1); if (g && i === g.at(-1) + 1) g.push(i); else grupos.push([i]); }
   return (rep, de) => {
     const pasos = [];
     let desde = 0;
-    for (const i of marcadas) {
-      const { ini, fin } = aleya.clips[i];
-      pasos.push({ tipo: 'tramo', desdeMs: desde, hastaMs: fin, rep, de, primero: !pasos.length && rep === 1 });
-      pasos.push({ tipo: 'pausa', ms: p.pausaPalabraMs }, { tipo: 'significado', i }, { tipo: 'pausa', ms: p.pausaPalabraMs });
-      desde = ini; // la recitación se reanuda en la misma palabra
+    for (const g of grupos) {
+      pasos.push({ tipo: 'tramo', desdeMs: desde, hastaMs: aleya.clips[g.at(-1)].fin, rep, de, primero: !pasos.length && rep === 1 });
+      pasos.push({ tipo: 'pausa', ms: p.pausaPalabraMs });
+      g.forEach((i, k) => { if (k) pasos.push({ tipo: 'pausa', ms: p.pausaPalabraMs }); pasos.push({ tipo: 'significado', i }); });
+      pasos.push({ tipo: 'pausa', ms: p.pausaPalabraMs });
+      desde = aleya.clips[g[0]].ini; // la recitación se reanuda en el INICIO del grupo
     }
     pasos.push({ tipo: 'tramo', desdeMs: desde, hastaMs: null, rep, de });
     return pasos.filter((x, k, a) => !(x.tipo === 'pausa' && (!(x.ms > 0) || a[k - 1]?.tipo === 'pausa')));
