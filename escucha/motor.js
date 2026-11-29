@@ -17,7 +17,7 @@ export const MODOS = {
 // Fundido de salida (ms) al cortar la recitación en mitad del audio (palabras sueltas y tramos): evita que se oiga el inicio de la palabra siguiente.
 const FUNDIDO_CORTE_MS = 70;
 // Volumen (0-1) de la palabra de la recitación cuando suena SUPERPUESTA a su significado en español.
-export const VOLUMEN_PALABRA_SUPERPUESTA = 0.24;
+export const VOLUMEN_PALABRA_SUPERPUESTA = 0.5;
 export const ESTADOS = ['inactivo', 'cargando', 'reproduciendo', 'pausado', 'terminado', 'error'];
 
 export const PREFS_MOTOR = {
