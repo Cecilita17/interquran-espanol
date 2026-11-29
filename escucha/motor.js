@@ -16,6 +16,8 @@ export const MODOS = {
 };
 // Fundido de salida (ms) al cortar la recitación en mitad del audio (palabras sueltas y tramos): evita que se oiga el inicio de la palabra siguiente.
 const FUNDIDO_CORTE_MS = 70;
+// Volumen (0-1) de la palabra de la recitación cuando suena SUPERPUESTA a su significado en español.
+export const VOLUMEN_PALABRA_SUPERPUESTA = 0.12;
 export const ESTADOS = ['inactivo', 'cargando', 'reproduciendo', 'pausado', 'terminado', 'error'];
 
 export const PREFS_MOTOR = {
@@ -34,10 +36,10 @@ export const PREFS_MOTOR = {
   velocidad: 1
 };
 
-// Modo «recitación con palabras guardadas»: la recitación auténtica se recita hasta el FINAL de cada palabra guardada (marca real
-// de Quran.com), se dice su significado y la recitación vuelve a empezar en esa MISMA palabra y sigue.
-// Las palabras guardadas CONTIGUAS forman un grupo: se recita el grupo entero, se dicen sus significados seguidos y la recitación vuelve
-// al inicio del grupo. Ej. (1:5, guardadas «na'budu» y «wa·iyyaka»): «iyyaka na'budu wa·iyyaka» · «adoramos… y solo a Ti» · «na'budu wa·iyyaka nasta'inu».
+// Modo «recitación con palabras guardadas»: la recitación auténtica avanza con normalidad hasta el INICIO de la palabra guardada; ahí la
+// palabra (o el grupo de palabras guardadas seguidas) suena SUPERPUESTA a volumen bajo mientras se dice su significado en español a volumen
+// normal; cuando ambos terminan, la recitación se reanuda desde el inicio de esa misma palabra y sigue de forma continua (sin fragmento aislado
+// extra ni pausas). Ej. (1:5, guardadas «na'budu» y «wa·iyyaka»): «iyyaka» · [«na'budu wa·iyyaka» quedo + «adoramos… y solo a Ti»] · «na'budu wa·iyyaka nasta'inu».
 // Devuelve una función (rep, de) que produce los pasos de UNA pasada; o null si no se puede intercalar
 // (sin palabras guardadas con significado o sin segmentación fiable) y entonces se recita la aleya completa.
 function tramosConGuardadas(aleya, p, avisos) {
@@ -53,14 +55,14 @@ function tramosConGuardadas(aleya, p, avisos) {
     const pasos = [];
     let desde = 0;
     for (const g of grupos) {
-      pasos.push({ tipo: 'tramo', desdeMs: desde, hastaMs: aleya.clips[g.at(-1)].fin, rep, de, primero: !pasos.length && rep === 1 });
-      pasos.push({ tipo: 'pausa', ms: p.pausaPalabraMs });
-      g.forEach((i, k) => { if (k) pasos.push({ tipo: 'pausa', ms: p.pausaPalabraMs }); pasos.push({ tipo: 'significado', i }); });
-      pasos.push({ tipo: 'pausa', ms: p.pausaPalabraMs });
-      desde = aleya.clips[g[0]].ini; // la recitación se reanuda en el INICIO del grupo
+      const ini = aleya.clips[g[0]].ini, fin = aleya.clips[g.at(-1)].fin;
+      // La recitación llega SIN incluir la palabra guardada (si no hay recitación previa apreciable, se omite el tramo).
+      if (ini - desde >= 120) pasos.push({ tipo: 'tramo', desdeMs: desde, hastaMs: ini, rep, de, primero: !pasos.length && rep === 1 });
+      pasos.push({ tipo: 'superpuesto', desdeMs: ini, hastaMs: fin, significados: [...g], volumen: VOLUMEN_PALABRA_SUPERPUESTA });
+      desde = ini; // la recitación se reanuda en el INICIO de la palabra (o del grupo) y continúa
     }
-    pasos.push({ tipo: 'tramo', desdeMs: desde, hastaMs: null, rep, de });
-    return pasos.filter((x, k, a) => !(x.tipo === 'pausa' && (!(x.ms > 0) || a[k - 1]?.tipo === 'pausa')));
+    pasos.push({ tipo: 'tramo', desdeMs: desde, hastaMs: null, rep, de, primero: !pasos.some(x => x.tipo === 'tramo') && rep === 1 });
+    return pasos;
   };
 }
 
@@ -190,6 +192,23 @@ export function crearMotor({ controlador, obtenerAleya, total, alEvento = () => 
         // Voz neuronal precargada (sin esperas ni arranque lento); si no hay, voz del dispositivo.
         if (d.urlsSignificado?.[paso.i]) return controlador.hablar({ clave: d.clave + ':s' + (paso.i + 1), texto: d.significados[paso.i], url: d.urlsSignificado[paso.i], lang: 'es-ES', velocidad: m.prefs.velocidadPalabras });
         return controlador.hablarLocal({ texto: d.significados[paso.i], velocidad: m.prefs.velocidadPalabras });
+      case 'superpuesto': {
+        const rangos = d.rangos;
+        let ultima = '';
+        const alTiempo = t => {
+          if (gen !== m.gen) return;
+          const a = rangos ? palabraActiva(rangos, t) : null, k = a ? a.desde + ':' + a.hasta : '';
+          if (k !== ultima) { ultima = k; emitir({ tipo: 'palabra', palabra: a }); }
+        };
+        { const primero = paso.significados[0]; ultima = primero + ':' + (primero + 1); emitir({ tipo: 'palabra', palabra: { desde: primero, hasta: primero + 1 } }); }   // resalta ya la palabra guardada (no la anterior)
+        // La palabra de la recitación (volumen bajo) y su significado (volumen normal) suenan A LA VEZ; al terminar ambos, la recitación queda lista para
+        // reanudarse en el inicio de la palabra (el siguiente tramo).
+        return controlador.superponer({
+          url: d.urlAudio, urlsAlt: d.urlsAlt, desdeMs: paso.desdeMs, hastaMs: paso.hastaMs, volumen: paso.volumen ?? VOLUMEN_PALABRA_SUPERPUESTA,
+          voces: paso.significados.map(i => ({ url: d.urlsSignificado?.[i] || null, texto: d.significados[i], lang: 'es-ES', velocidad: m.prefs.velocidadPalabras })),
+          huecoMs: m.prefs.pausaPalabraMs, velocidad: m.prefs.velocidad, alTiempo: rangos ? alTiempo : null, regresarAMs: paso.desdeMs
+        });
+      }
       case 'recitacion': case 'tramo': {
         const rangos = d.rangos;
         let ultima = '';
@@ -235,9 +254,13 @@ export function crearMotor({ controlador, obtenerAleya, total, alEvento = () => 
       const p = m.plan[k];
       if (p.tipo === 'palabraVoz' && d.urlsPalabra?.[p.i]) urls.push(d.urlsPalabra[p.i]);
       else if (p.tipo === 'significado' && d.urlsSignificado?.[p.i]) urls.push(d.urlsSignificado[p.i]);
+      else if (p.tipo === 'superpuesto') for (const i of p.significados) { if (d.urlsSignificado?.[i]) urls.push(d.urlsSignificado[i]); }
       else if (p.tipo === 'traduccion' && d.urlTraduccion) urls.push(d.urlTraduccion);
     }
     if (urls.length) controlador.precargar(urls);
+    // Si el siguiente paso es una superposición, se deja listo el segundo reproductor con la primera voz (así arranca a la vez que la palabra).
+    const sig = m.plan[m.paso + 1];
+    if (sig?.tipo === 'superpuesto') { const u = d.urlsSignificado?.[sig.significados[0]]; if (u) controlador.armarVoz?.(u); }
   }
   // Con avance automático, cuando empieza la recitación final se adelanta la traducción y las primeras palabras de la aleya siguiente.
   async function precargarSiguiente(gen) {
@@ -354,8 +377,11 @@ export function crearMotor({ controlador, obtenerAleya, total, alEvento = () => 
       if (actual?.tipo === 'traduccion' && pasos[m.paso]?.tipo === 'traduccion') { paso = m.paso; cancelar = false; }   // la traducción en pausa sigue su curso
       else if (actual?.tipo === 'tramo' || actual?.tipo === 'recitacion') {
         const t = controlador.tiempoMs?.();
-        if (t != null) { paso = pasos.findIndex(p => (p.tipo === 'tramo' || p.tipo === 'recitacion') && (p.desdeMs ?? 0) <= t && (p.hastaMs == null || t < p.hastaMs)); desde = t; }
+        // Primer paso del plan nuevo que cubre ese instante: un tramo de recitación (se sigue desde t) o, si t cae dentro de una palabra/grupo
+        // que ahora lleva superposición, esa superposición (así la palabra recién marcada se traduce ahora y no se salta).
+        if (t != null) { paso = pasos.findIndex(p => ((p.tipo === 'tramo' || p.tipo === 'recitacion') && (p.desdeMs ?? 0) <= t && (p.hastaMs == null || t < p.hastaMs)) || (p.tipo === 'superpuesto' && p.desdeMs <= t && t < p.hastaMs)); desde = paso >= 0 && pasos[paso].tipo === 'superpuesto' ? null : t; }
       } else if (actual?.tipo === 'significado') paso = pasos.findIndex(p => p.tipo === 'significado' && p.i === actual.i);
+      else if (actual?.tipo === 'superpuesto') paso = pasos.findIndex(p => p.tipo === 'superpuesto' && p.significados[0] === actual.significados[0]);
       if (paso == null || paso < 0) return;                       // sin equivalencia clara: se deja el plan como está (lo nuevo vale desde la próxima pasada)
       if (cancelar) cancelarPendiente();                          // el audio en pausa se descarta; el bucle se reabre en `paso` al reanudar
       m.plan = pasos; m.paso = paso; m.reanudarEnMs = desde;

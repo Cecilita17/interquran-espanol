@@ -52,7 +52,7 @@ function conRango(route, cuerpo, tipo = 'audio/wav') {
   return route.fulfill({ status: 200, headers: { 'Content-Type': tipo, 'Accept-Ranges': 'bytes', 'Access-Control-Allow-Origin': '*' }, body: cuerpo });
 }
 
-const peticiones = { tts: [], ttsAr: [], ttsGlosa: [], audio: [], recit: [], datos: [], trad: [], retardoAr: 0 };
+const peticiones = { tts: [], ttsAr: [], ttsGlosa: [], audio: [], recit: [], datos: [], trad: [], retardoAr: 0, tonoGlosa: 0 };
 const PREF_RECIT = () => localStorage.setItem('qescucha-prefs', JSON.stringify({ fuentePalabra: 'recitacion' })); // palabra = fragmento real del recitador
 async function simularRed(ctx) {
   await ctx.route(/fonts\.(googleapis|gstatic)\.com/, r => r.fulfill({ status: 200, contentType: 'text/css', body: '' }));
@@ -79,7 +79,7 @@ async function simularRed(ctx) {
     conRango(r, wav(duracionMs(palabras(+s)[+a]), rec === 'Alafasy' ? 440 : 330));
   });
   await ctx.route(/\/api\/tts-ar\?/, async r => { peticiones.ttsAr.push(new URL(r.request().url()).search); if (peticiones.retardoAr) await new Promise(ok => setTimeout(ok, peticiones.retardoAr)); conRango(r, wavVoz(250, 600), 'audio/mpeg'); });
-  await ctx.route(/\/api\/tts-glosa\?/, r => { peticiones.ttsGlosa.push(new URL(r.request().url()).search); conRango(r, wavVoz(150, 300), 'audio/mpeg'); });
+  await ctx.route(/\/api\/tts-glosa\?/, r => { peticiones.ttsGlosa.push(new URL(r.request().url()).search); conRango(r, wavVoz(peticiones.tonoGlosa || 150, 300), 'audio/mpeg'); });
   await ctx.route(/\/api\/tts\?/, r => { peticiones.tts.push(new URL(r.request().url()).search); conRango(r, wavVoz(350, 220), 'audio/mpeg'); });
 }
 
@@ -105,8 +105,8 @@ const INIT = () => {
   ms.setActionHandler = (a, f) => { window.__ms.handlers[a] = f; try { orig(a, f); } catch (e) {} };
 };
 const MUESTREO = () => {
-  window.__m = []; window.__pl = []; const a = window.__escucha.controlador.elemento; a.addEventListener('playing', () => window.__pl.push({ t: a.currentTime * 1000, u: a.getAttribute('data-url') || '' }));
-  setInterval(() => { const act = [...document.querySelectorAll('.pal')].findIndex(e => e.classList.contains('activa')); window.__m.push({ t: a.currentTime * 1000, r: a.playbackRate, v: a.volume, p: a.paused, u: a.getAttribute('data-origen') || a.getAttribute('data-url') || '', act, n: document.querySelectorAll('.pal.activa').length, st: window.__escucha.motor.estado, at: performance.now() }); }, 20);
+  window.__m = []; window.__pl = []; const a = window.__escucha.controlador.elemento, b = window.__escucha.controlador.elementoVoz; a.addEventListener('playing', () => window.__pl.push({ t: a.currentTime * 1000, u: a.getAttribute('data-url') || '' }));
+  setInterval(() => { const act = [...document.querySelectorAll('.pal')].findIndex(e => e.classList.contains('activa')); window.__m.push({ t: a.currentTime * 1000, r: a.playbackRate, v: a.volume, p: a.paused, p2: b.paused, v2: b.volume, u2: b.getAttribute('data-url') || '', u: a.getAttribute('data-origen') || a.getAttribute('data-url') || '', act, n: document.querySelectorAll('.pal.activa').length, st: window.__escucha.motor.estado, at: performance.now() }); }, 20);
 };
 
 let servidor;
@@ -120,6 +120,18 @@ function servir() {
   }).listen(0);
   return `http://127.0.0.1:${servidor.address().port}`;
 }
+
+
+// Divide el muestreo de una aleya en: tramo previo (recitación normal) · superposición (palabra a volumen bajo + voz) · recitación que continúa.
+function fases(m) {
+  const sonando = m.filter(x => !x.p && /001001/.test(x.u)), bajo = x => x.v < 0.3;
+  const i0 = sonando.findIndex(bajo); if (i0 < 0) return null;
+  let i1 = i0; while (i1 + 1 < sonando.length && bajo(sonando[i1 + 1])) i1++;
+  const previo = sonando.slice(0, i0).filter(x => x.v === 1), solapa = sonando.slice(i0, i1 + 1), despues = sonando.slice(i1 + 1).filter(x => x.v === 1);
+  const voz = m.filter(x => !x.p2 && /tts-glosa/.test(x.u2));
+  return { previo, solapa, despues, voz, mezcla: solapa.filter(x => !x.p2 && /tts-glosa/.test(x.u2)) };
+}
+const rango = a => a.length ? [Math.min(...a.map(x => x.t)), Math.max(...a.map(x => x.t))] : [NaN, NaN];
 
 let ok = 0, fallos = [];
 const FILTRO = process.argv[2];
@@ -606,35 +618,86 @@ await prueba('la última aleya usada se comparte con el lector en ambos sentidos
   await p.ctx.close();
 });
 
-await prueba('modo «recitación con mis palabras»: traducción → recitación hasta el final de la palabra amarilla → su significado → la misma palabra otra vez y el resto', async () => {
-  peticiones.tts.length = 0; peticiones.ttsGlosa.length = 0; peticiones.ttsAr.length = 0;
+await prueba('modo «recitación con mis palabras»: la palabra amarilla suena quedo a la vez que su significado y la recitación sigue desde la palabra', async () => {
+  peticiones.tonoGlosa = 0;
   const p = await pagina({ preparar: () => { if (!localStorage.getItem('qwords')) localStorage.setItem('qwords', JSON.stringify({ '1:1:3': { sura: 1, aleya: 1, pos: 3, ar: 'x' }, '1:3:1': { sura: 1, aleya: 3, pos: 1, ar: 'z' } })); } });
   await modo(p, 'recitacion-guardadas'); await ajustes(p, { autoavance: false });
-  assert.deepEqual(await p.evaluate(() => window.__escucha.motor.plan.filter(x => x.tipo !== 'pausa').map(x => x.tipo + (x.i ?? '') + (x.desdeMs !== undefined ? `[${x.desdeMs}-${x.hastaMs ?? ''}]` : ''))), ['traduccion', 'tramo[0-820]', 'significado2', 'tramo[560-]'], 'recita hasta el final REAL de la palabra 3 (820 ms, sin cola que arrastre la palabra siguiente), dice el significado y vuelve a empezar en ella (560 ms)');
-  await p.evaluate(() => window.__escucha.motor.actualizarPrefs({ pausaMs: 100, pausaPalabraMs: 100 }));
+  assert.deepEqual(await p.evaluate(() => window.__escucha.motor.plan.filter(x => x.tipo !== 'pausa').map(x => x.tipo + (x.significados ?? '') + (x.desdeMs !== undefined ? `[${x.desdeMs}-${x.hastaMs ?? ''}]` : ''))), ['traduccion', 'tramo[0-560]', 'superpuesto2[560-820]', 'tramo[560-]'], 'recitación hasta el INICIO de la palabra 3 (560 ms) · superposición de su fragmento (560–820) · recitación desde 560');
   await p.click('#play'); await esperarEstado(p, 'terminado', 30000);
-  const corridas = []; for (const x of await muestras(p)) {
-    if (x.p) continue;
-    const k = /tts-glosa\?.*w=(\d)/.exec(x.u) ? 's' + /w=(\d)/.exec(x.u)[1] : x.u.includes('/api/tts?') ? 'trad' : /001001/.test(x.u) ? 'recit' : x.u === 'silencio' ? null : x.u;
-    if (!k) continue; const u = corridas.at(-1);
-    if (u && u.k === k) { u.t0 = Math.min(u.t0, x.t); u.t1 = Math.max(u.t1, x.t); u.acts.add(x.act); u.vmin = Math.min(u.vmin, x.v); } else corridas.push({ k, t0: x.t, t1: x.t, acts: new Set([x.act]), vmin: x.v, v0: x.v });
-  }
-  assert.deepEqual(corridas.map(c => c.k), ['trad', 'recit', 's3', 'recit'], 'traducción → recitación → significado → recitación');
-  const [, a, g, b] = corridas;
-  assert.ok(a.vmin < 0.75, `fundido de salida al cortar la recitación (volumen mínimo ${a.vmin})`); assert.equal(b.v0, 1, 'la recitación se reanuda a volumen completo'); assert.equal(b.vmin, 1, 'sin fundido al final de la aleya (no hay corte)'); assert.equal(g.vmin, 1);
-  assert.equal(await p.evaluate(() => window.__escucha.controlador.elemento.volume), 1, 'el volumen queda restaurado');
-  assert.ok(a.t0 < 120 && a.t1 >= 740 && a.t1 <= 870, `la primera recitación llega hasta el FINAL de la palabra 3 (820 ms): ${a.t0.toFixed(0)}–${a.t1.toFixed(0)}`);
-  assert.deepEqual([...a.acts].filter(x => x >= 0).sort(), [0, 1, 2], 'sincronía: palabras 1, 2 y la guardada (3) resaltadas; la guardada se pronuncia completa');
-  assert.deepEqual([...g.acts], [2], 'mientras suena el significado está resaltada la palabra guardada');
-  assert.ok(b.t0 >= 460 && b.t0 <= 700, `la recitación vuelve a la palabra guardada (560 ms): ${b.t0.toFixed(0)}`); assert.ok(b.t1 >= 1000, 'y llega hasta el final de la aleya');
-  assert.deepEqual([...b.acts].filter(x => x >= 0).sort(), [2, 3]);
-  // (la secuencia anterior ya prueba que no suena la voz árabe sintética: la palabra que se oye es la recitada)
+  const m = await muestras(p), f = fases(m);
+  assert.ok(f, 'hubo una fase a volumen bajo');
+  assert.ok(f.mezcla.length >= 3, `la palabra (volumen bajo) y su significado suenan A LA VEZ: ${f.mezcla.length} muestras simultáneas`);
+  assert.ok(f.mezcla.every(x => x.v > 0.05 && x.v < 0.2), 'la palabra suena al ~12 % de volumen'); assert.ok(f.mezcla.every(x => x.v2 === 1), 'el significado, a volumen normal');
+  const [a0, a1] = rango(f.previo), [b0, b1] = rango(f.solapa), [c0, c1] = rango(f.despues);
+  assert.ok(a0 < 120 && a1 <= 590, `antes: la recitación llega hasta el inicio de la palabra (560 ms): ${a0.toFixed(0)}–${a1.toFixed(0)}`);
+  assert.ok(b0 >= 520 && b1 <= 860, `la superposición reproduce la palabra (560–820 ms): ${b0.toFixed(0)}–${b1.toFixed(0)}`);
+  assert.ok(c0 >= 500 && c0 <= 720 && c1 >= 1000, `después: la recitación se reanuda en el INICIO de la palabra y sigue hasta el final: ${c0.toFixed(0)}–${c1.toFixed(0)}`);
+  assert.ok(f.despues.every(x => x.v === 1), 'volumen de la recitación restaurado'); assert.equal(await p.evaluate(() => window.__escucha.controlador.elemento.volume), 1);
+  assert.deepEqual([...new Set(f.previo.map(x => x.act))].filter(x => x >= 0).sort(), [0, 1], 'resaltado: palabras 1 y 2 antes'); assert.deepEqual([...new Set(f.solapa.map(x => x.act))], [2], 'resaltado: la palabra 3 durante la superposición');
+  assert.deepEqual([...new Set(f.despues.map(x => x.act))].filter(x => x >= 0).sort(), [2, 3], 'resaltado: 3 y 4 al reanudar');
+  // la palabra no se reproduce como fragmento aislado a volumen normal ni se pide la voz árabe sintética; la traducción de la aleya va primero
+  assert.equal(m.filter(x => !x.p && /tts-ar/.test(x.u)).length, 0); assert.ok(m.findIndex(x => !x.p && x.u.includes('/api/tts?')) < m.findIndex(x => !x.p && /001001/.test(x.u)));
   // Aleya sin palabras guardadas (1:2) y aleya sin segmentación fiable (1:3 con Alafasy): se recita completa y se avisa
   await p.evaluate(() => window.__escucha.motor.irA(1)); await p.waitForFunction(() => window.__escucha.motor.aleya === 1 && window.__escucha.motor.estado === 'pausado');
   assert.match(await p.textContent('#aviso'), /Sin palabras guardadas/); assert.deepEqual(await p.evaluate(() => window.__escucha.motor.plan.map(x => x.tipo).filter(t => t !== 'pausa')), ['traduccion', 'recitacion']);
   await p.evaluate(() => window.__escucha.motor.irA(2)); await p.waitForFunction(() => window.__escucha.motor.aleya === 2 && window.__escucha.motor.estado === 'pausado');
   assert.match(await p.textContent('#aviso'), /segmentación fiable/); assert.deepEqual(await p.evaluate(() => window.__escucha.motor.plan.map(x => x.tipo).filter(t => t !== 'pausa')), ['traduccion', 'recitacion']);
   assert.deepEqual(p.errores, []); await p.ctx.close();
+});
+
+await prueba('superposición con un significado MÁS LARGO que la palabra: la recitación espera a que ambos terminen y sigue sin silencios añadidos', async () => {
+  peticiones.tonoGlosa = 900;
+  try {
+    const p = await pagina({ preparar: () => { if (!localStorage.getItem('qwords')) localStorage.setItem('qwords', JSON.stringify({ '1:1:3': { sura: 1, aleya: 1, pos: 3, ar: 'x' } })); } });
+    await modo(p, 'recitacion-guardadas'); await ajustes(p, { autoavance: false, traduccion: false });
+    await p.click('#play'); await esperarEstado(p, 'terminado', 30000);
+    const m = await muestras(p), f = fases(m);
+    const dVoz = rango(f.voz.map(x => ({ t: x.at }))), fin = Math.max(...f.voz.map(x => x.at)), ini = f.despues[0]?.at;
+    assert.ok(f.voz.length > 0 && f.despues.length > 0);
+    assert.ok(ini >= fin - 40, `la recitación reanuda sólo cuando la voz ya terminó (voz hasta ${fin.toFixed(0)}, recitación desde ${ini.toFixed(0)})`);
+    if (process.env.ESC_DIAG) console.log('    hueco voz→recitación: ' + (ini - fin).toFixed(0) + ' ms');
+    assert.ok(ini - fin < 250, `y lo hace enseguida, sin silencio añadido (${(ini - fin).toFixed(0)} ms de hueco)`);
+    assert.ok(f.solapa.length > 0 && Math.max(...f.solapa.map(x => x.at)) < ini, 'la palabra (quedo) terminó antes que la voz y no se repite');
+    assert.deepEqual(p.errores, []); await p.ctx.close();
+  } finally { peticiones.tonoGlosa = 0; }
+});
+
+await prueba('superposición con la palabra MÁS LARGA que el significado (grupo de palabras): se espera a que termine la palabra', async () => {
+  peticiones.tonoGlosa = 60;
+  try {
+    const p = await pagina({ preparar: () => { if (!localStorage.getItem('qwords')) localStorage.setItem('qwords', JSON.stringify({ '1:1:2': { sura: 1, aleya: 1, pos: 2, ar: 'x' }, '1:1:3': { sura: 1, aleya: 1, pos: 3, ar: 'y' } })); } });
+    await modo(p, 'recitacion-guardadas'); await ajustes(p, { autoavance: false, traduccion: false });
+    assert.deepEqual(await p.evaluate(() => window.__escucha.motor.plan.filter(x => x.tipo !== 'pausa').map(x => x.tipo + (x.significados ?? '') + (x.desdeMs !== undefined ? `[${x.desdeMs}-${x.hastaMs ?? ''}]` : ''))), ['tramo[0-290]', 'superpuesto1,2[290-820]', 'tramo[290-]'], 'dos palabras seguidas = una sola superposición');
+    await p.click('#play'); await esperarEstado(p, 'terminado', 30000);
+    const m = await muestras(p), f = fases(m);
+    const [b0, b1] = rango(f.solapa), [c0] = rango(f.despues);
+    assert.ok(b0 >= 250 && b1 >= 780 && b1 <= 880, `la palabra quedo se reproduce completa (290–820): ${b0.toFixed(0)}–${b1.toFixed(0)}`);
+    assert.ok(c0 >= 250 && c0 <= 420, `y la recitación se reanuda en el inicio del grupo (290 ms): ${c0.toFixed(0)}`);
+    const orden = [...new Set(f.voz.map(x => /w=(\d)/.exec(x.u2)[1]))]; assert.deepEqual(orden, ['2', '3'], 'sus significados suenan uno tras otro, en orden');
+    assert.ok(f.despues.every(x => x.v === 1)); assert.deepEqual(p.errores, []); await p.ctx.close();
+  } finally { peticiones.tonoGlosa = 0; }
+});
+
+await prueba('pausar, reanudar y cambiar de aleya durante la superposición (ambos audios y los volúmenes se restauran)', async () => {
+  peticiones.tonoGlosa = 900;
+  try {
+    const p = await pagina({ preparar: () => { if (!localStorage.getItem('qwords')) localStorage.setItem('qwords', JSON.stringify({ '1:1:3': { sura: 1, aleya: 1, pos: 3, ar: 'x' } })); } });
+    await modo(p, 'recitacion-guardadas'); await ajustes(p, { autoavance: false, traduccion: false });
+    const enSuperposicion = () => p.waitForFunction(() => { const a = window.__escucha.controlador.elemento, b = window.__escucha.controlador.elementoVoz; return a.volume < 0.3 && !a.paused && !b.paused && /tts-glosa/.test(b.getAttribute('data-url') || ''); }, null, { timeout: 15000 });
+    await p.click('#play'); await enSuperposicion();
+    await p.click('#play'); await esperarEstado(p, 'pausado');
+    assert.deepEqual(await p.evaluate(() => [window.__escucha.controlador.elemento.paused, window.__escucha.controlador.elementoVoz.paused]), [true, true], 'pausar detiene los dos audios');
+    const t = await p.evaluate(() => [window.__escucha.controlador.elemento.currentTime, window.__escucha.controlador.elementoVoz.currentTime]); await p.waitForTimeout(300);
+    assert.deepEqual(await p.evaluate(() => [window.__escucha.controlador.elemento.currentTime, window.__escucha.controlador.elementoVoz.currentTime]), t, 'y no avanzan en pausa');
+    await p.click('#play'); await p.waitForFunction(() => !window.__escucha.controlador.elementoVoz.paused && !window.__escucha.controlador.elemento.paused);
+    await esperarEstado(p, 'terminado', 30000);
+    assert.equal(await p.evaluate(() => window.__escucha.controlador.elemento.volume), 1, 'volumen de la recitación restaurado tras reanudar y terminar');
+    // cambiar de aleya en plena superposición cancela ambos audios
+    await p.evaluate(() => window.__escucha.motor.irA(0)); await p.waitForFunction(() => window.__escucha.motor.aleya === 0 && window.__escucha.motor.estado === 'pausado');
+    await p.click('#play'); await enSuperposicion(); await p.click('#siguiente'); await p.waitForFunction(() => window.__escucha.motor.aleya === 1);
+    assert.deepEqual(await p.evaluate(() => [window.__escucha.controlador.elemento.paused, window.__escucha.controlador.elementoVoz.paused, window.__escucha.controlador.elemento.volume]), [true, true, 1], 'saltar de aleya detiene la superposición y restaura el volumen');
+    assert.deepEqual(p.errores, []); await p.ctx.close();
+  } finally { peticiones.tonoGlosa = 0; }
 });
 
 await prueba('modo «recitación con mis palabras»: aparece en la lista y en el ciclo, ritmo propio y re-plan al guardar palabras en pausa', async () => {
@@ -650,64 +713,39 @@ await prueba('modo «recitación con mis palabras»: aparece en la lista y en el
   assert.equal(await p.evaluate(() => document.getElementById('pausa').value), '500', 'ritmo propio del modo');
   await p.click('#ajustes [data-cerrar]');
   await p.evaluate(() => window.__escucha.motor.actualizarPrefs({ autoavance: false }));
-  const sig = () => p.evaluate(() => window.__escucha.motor.plan.filter(x => x.tipo === 'significado').map(x => x.i).join());
+  const sig = () => p.evaluate(() => window.__escucha.motor.plan.filter(x => x.tipo === 'superpuesto').flatMap(x => x.significados).join());
   assert.equal(await sig(), '2');
-  await p.click('.pal >> nth=0'); await p.waitForFunction(() => window.__escucha.motor.plan.filter(x => x.tipo === 'significado').map(x => x.i).join() === '0,2');   // guardar en pausa → se rehace el plan
-  await p.click('.pal >> nth=2'); await p.waitForFunction(() => window.__escucha.motor.plan.filter(x => x.tipo === 'significado').map(x => x.i).join() === '0');
+  await p.click('.pal >> nth=0'); await p.waitForFunction(() => window.__escucha.motor.plan.filter(x => x.tipo === 'superpuesto').flatMap(x => x.significados).join() === '0,2');   // guardar en pausa → se rehace el plan
+  await p.click('.pal >> nth=2'); await p.waitForFunction(() => window.__escucha.motor.plan.filter(x => x.tipo === 'superpuesto').flatMap(x => x.significados).join() === '0');
   // El botón de modo recorre los 5 modos y vuelve al inicial
   const vistos = []; for (let i = 0; i < 5; i++) { vistos.push(await p.evaluate(() => window.__escucha.prefs.modo)); await p.click('#modoBtn'); }
   assert.equal(new Set(vistos).size, 5); assert.equal(await p.evaluate(() => window.__escucha.prefs.modo), vistos[0]);
   await p.ctx.close();
 });
 
-await prueba('palabras guardadas seguidas = un grupo: recitación del grupo → sus significados seguidos → el grupo otra vez y el resto', async () => {
-  const p = await pagina({ preparar: () => { if (!localStorage.getItem('qwords')) localStorage.setItem('qwords', JSON.stringify({ '1:1:2': { sura: 1, aleya: 1, pos: 2, ar: 'x' }, '1:1:3': { sura: 1, aleya: 1, pos: 3, ar: 'y' } })); } });
-  await modo(p, 'recitacion-guardadas'); await ajustes(p, { autoavance: false });
-  assert.deepEqual(await p.evaluate(() => window.__escucha.motor.plan.filter(x => x.tipo !== 'pausa').map(x => x.tipo + (x.i ?? '') + (x.desdeMs !== undefined ? `[${x.desdeMs}-${x.hastaMs ?? ''}]` : ''))), ['traduccion', 'tramo[0-820]', 'significado1', 'significado2', 'tramo[290-]'], 'recita hasta el final de la palabra 3, dice los significados de las palabras 2 y 3 seguidos y vuelve al inicio del grupo (palabra 2, 290 ms)');
-  await p.evaluate(() => window.__escucha.motor.actualizarPrefs({ pausaMs: 100, pausaPalabraMs: 100 }));
-  await p.click('#play'); await esperarEstado(p, 'terminado', 30000);
-  const corridas = []; for (const x of await muestras(p)) {
-    if (x.p) continue;
-    const k = /tts-glosa\?.*w=(\d)/.exec(x.u) ? 's' + /w=(\d)/.exec(x.u)[1] : x.u.includes('/api/tts?') ? 'trad' : /001001/.test(x.u) ? 'recit' : x.u === 'silencio' ? null : x.u;
-    if (!k) continue; const u = corridas.at(-1);
-    if (u && u.k === k) { u.t0 = Math.min(u.t0, x.t); u.t1 = Math.max(u.t1, x.t); u.acts.add(x.act); } else corridas.push({ k, t0: x.t, t1: x.t, acts: new Set([x.act]) });
-  }
-  assert.deepEqual(corridas.map(c => c.k), ['trad', 'recit', 's2', 's3', 'recit'], 'traducción → recitación del grupo → significado 2 → significado 3 → recitación desde el grupo');
-  const [, a, m2, m3, b] = corridas;
-  assert.ok(a.t1 >= 740 && a.t1 <= 870, `la primera recitación llega al final de la palabra 3 (820 ms): ${a.t1.toFixed(0)}`);
-  assert.deepEqual([...a.acts].filter(x => x >= 0).sort(), [0, 1, 2], 'recita las palabras 1 a 3');
-  assert.deepEqual([[...m2.acts], [...m3.acts]], [[1], [2]], 'cada significado resalta su palabra');
-  assert.ok(b.t0 >= 200 && b.t0 <= 450, `la recitación vuelve al INICIO del grupo (palabra 2, 290 ms): ${b.t0.toFixed(0)}`); assert.ok(b.t1 >= 1000);
-  assert.deepEqual([...b.acts].filter(x => x >= 0).sort(), [1, 2, 3], 'repite el grupo (2 y 3) y sigue con la 4');
-  assert.deepEqual(p.errores, []); await p.ctx.close();
-});
 
 await prueba('marcar una palabra en amarillo con la escucha en pausa NO reinicia la aleya: sigue desde el mismo punto, sin repintar ni mover el panel', async () => {
+  peticiones.tonoGlosa = 0;
   const p = await pagina({ preparar: () => { if (!localStorage.getItem('qwords')) localStorage.setItem('qwords', JSON.stringify({ '1:1:3': { sura: 1, aleya: 1, pos: 3, ar: 'x' } })); } });
   await modo(p, 'recitacion-guardadas'); await ajustes(p, { autoavance: false });
-  await p.evaluate(() => { window.__escucha.motor.actualizarPrefs({ pausaMs: 50, pausaPalabraMs: 50 }); });
   await p.evaluate(() => document.querySelector('.pal').setAttribute('data-marca', 'si'));
   await p.click('#play');
-  await p.waitForFunction(() => /001001/.test(window.__escucha.controlador.elemento.getAttribute('data-origen') || window.__escucha.controlador.elemento.getAttribute('data-url') || '') && window.__escucha.controlador.elemento.currentTime > 0.35 && !window.__escucha.controlador.elemento.paused, null, { timeout: 15000 });
-  await p.click('#play'); await esperarEstado(p, 'pausado');                       // pausa en mitad de la primera recitación
+  await p.waitForFunction(() => /001001/.test(window.__escucha.controlador.elemento.getAttribute('data-origen') || window.__escucha.controlador.elemento.getAttribute('data-url') || '') && window.__escucha.controlador.elemento.currentTime > 0.1 && !window.__escucha.controlador.elemento.paused, null, { timeout: 15000 });
+  await p.click('#play'); await esperarEstado(p, 'pausado');                       // pausa en mitad de la primera recitación (antes de la palabra 3)
   const t0 = await p.evaluate(() => window.__escucha.controlador.elemento.currentTime * 1000);
-  assert.ok(t0 > 300 && t0 < 800, 'pausado a mitad de la recitación: ' + t0.toFixed(0));
+  assert.ok(t0 > 60 && t0 < 290, 'pausado a mitad de la recitación, antes de la palabra 2: ' + t0.toFixed(0));
   await p.click('.pal >> nth=1');                                                 // marca la palabra 2 (queda seguida de la 3: un grupo)
   assert.equal(await p.evaluate(() => window.__escucha.motor.aleya), 0); assert.equal(await p.evaluate(() => window.__escucha.motor.estado), 'pausado');
   assert.equal(await p.evaluate(() => document.querySelector('.pal').getAttribute('data-marca')), 'si', 'las palabras no se repintaron (no se recargó la aleya)');
-  assert.deepEqual(await p.evaluate(() => window.__escucha.motor.plan.filter(x => x.tipo === 'significado').map(x => x.i)), [1, 2], 'el plan ya incluye la palabra recién marcada (grupo 2 y 3)');
+  assert.deepEqual(await p.evaluate(() => window.__escucha.motor.plan.filter(x => x.tipo === 'superpuesto').map(x => x.significados)), [[1, 2]], 'el plan ya incluye la palabra recién marcada (grupo 2 y 3)');
   assert.ok(Math.abs(await p.evaluate(() => window.__escucha.controlador.elemento.currentTime * 1000) - t0) < 60, 'la posición del audio se conserva');
   const n0 = (await muestras(p)).length;
   await p.click('#play'); await esperarEstado(p, 'terminado', 30000);
-  const corridas = []; for (const x of (await muestras(p)).slice(n0)) {
-    if (x.p) continue;
-    const k = /tts-glosa\?.*w=(\d)/.exec(x.u) ? 's' + /w=(\d)/.exec(x.u)[1] : x.u.includes('/api/tts?') ? 'trad' : /001001/.test(x.u) ? 'recit' : x.u === 'silencio' ? null : x.u;
-    if (!k) continue; const u = corridas.at(-1);
-    if (u && u.k === k) { u.t0 = Math.min(u.t0, x.t); u.t1 = Math.max(u.t1, x.t); } else corridas.push({ k, t0: x.t, t1: x.t });
-  }
-  assert.deepEqual(corridas.map(c => c.k), ['recit', 's2', 's3', 'recit'], 'continúa la recitación (sin repetir la traducción), luego los dos significados y la recitación del grupo');
-  assert.ok(corridas[0].t0 >= t0 - 80, `la recitación continúa desde donde estaba (${t0.toFixed(0)} ms), no desde el principio: empezó en ${corridas[0].t0.toFixed(0)}`);
-  assert.ok(corridas[0].t1 >= 760 && corridas[0].t1 <= 870, 'y llega al final de la palabra 3 (820 ms)'); assert.ok(corridas[3].t0 >= 200 && corridas[3].t0 <= 450, 'luego vuelve al inicio del grupo (palabra 2, 290 ms)');
+  const m = (await muestras(p)).slice(n0), f = fases(m);
+  assert.ok(f.previo.length > 0 && rango(f.previo)[0] >= t0 - 80, `la recitación continúa desde donde estaba (${t0.toFixed(0)} ms), no desde el principio: ${rango(f.previo)[0].toFixed(0)}`);
+  assert.ok(rango(f.previo)[1] <= 320, 'y llega hasta el inicio del grupo (290 ms)');
+  assert.ok(f.mezcla.length >= 3 && rango(f.despues)[0] >= 250 && rango(f.despues)[0] <= 420, 'luego la superposición del grupo y la recitación desde su inicio');
+  assert.equal(m.filter(x => !x.p && x.u.includes('/api/tts?')).length, 0, 'no se repite la traducción');
   assert.deepEqual(p.errores, []); await p.ctx.close();
 });
 

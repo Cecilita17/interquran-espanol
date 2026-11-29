@@ -11,7 +11,7 @@ const ale = (o = {}) => ({ clave: '1:1', nPalabras: 3, traduccionDisponible: tru
   traduccion: 'Texto', significados: ['a', 'b', 'c'], clips: [{ ini: 0, fin: 500 }, { ini: 510, fin: 900 }, { ini: 910, fin: 1500 }],
   rangos: [{ desde: 0, hasta: 1, ini: 0, fin: 500 }, { desde: 1, hasta: 2, ini: 510, fin: 900 }, { desde: 2, hasta: 3, ini: 910, fin: 1400 }],
   urlAudio: 'x.mp3', urlsAlt: [], ...o });
-const tipos = plan => plan.pasos.map(p => p.tipo === 'palabra' ? 'P' + p.i : p.tipo === 'palabraVoz' ? 'A' + p.i : p.tipo === 'tramo' ? 'R[' + p.desdeMs + '-' + (p.hastaMs ?? '') + ']' : p.tipo === 'significado' ? 'S' + p.i : p.tipo === 'recitacion' ? 'R' : p.tipo === 'traduccion' ? 'T' : '_').join(' ');
+const tipos = plan => plan.pasos.map(p => p.tipo === 'palabra' ? 'P' + p.i : p.tipo === 'palabraVoz' ? 'A' + p.i : p.tipo === 'tramo' ? 'R[' + p.desdeMs + '-' + (p.hastaMs ?? '') + ']' : p.tipo === 'superpuesto' ? 'P' + p.significados.join('') : p.tipo === 'significado' ? 'S' + p.i : p.tipo === 'recitacion' ? 'R' : p.tipo === 'traduccion' ? 'T' : '_').join(' ');
 
 test('plan: los cuatro modos', () => {
   const base = { pausaMs: 0, pausaPalabraMs: 0 };
@@ -100,9 +100,10 @@ function entorno({ total = 3, datos = i => ale({ clave: '1:' + (i + 1) }), prefs
     if (d.alTiempo) o.alTiempo = d.alTiempo;
   });
   const velocidades = [];
-  let tiempo = null;
+  let tiempo = null; const supers = [], armadas = [];
   const controlador = {
     tiempoMs: () => tiempo,
+    superponer: d => { supers.push(d); return op(`super:${d.desdeMs}-${d.hastaMs}`, d); }, armarVoz: u => armadas.push(u),
     reproducirClip: d => op(`clip:${d.desdeMs}-${d.hastaMs}`, d),
     hablar: d => { velocidades.push(d.velocidad); return op(d.lang === 'ar-SA' ? 'arabe:' + d.url : 'traduccion', d); }, hablarLocal: d => { velocidades.push(d.velocidad); return op('significado:' + d.texto, d); },
     pausar() { pausado = true; log.push('pausar'); }, reanudar() { pausado = false; log.push('reanudar'); },
@@ -111,7 +112,7 @@ function entorno({ total = 3, datos = i => ale({ clave: '1:' + (i + 1) }), prefs
   const terminar = (r = 'ok') => { const a = activa; assert.ok(a, 'no hay audio activo'); activa = null; a.res(r); };
   const asentar = async () => { for (let i = 0; i < 20; i++) await Promise.resolve(); };
   const motor = crearMotor({ controlador, total, obtenerAleya: async i => datos(i), alEvento: e => eventos.push(e), temporizador, prefs: { pausaMs: 0, pausaPalabraMs: 0, ...prefs } });
-  return { motor, log, eventos, controlador, velocidades, ponerTiempo: t => { tiempo = t; }, terminar, asentar, adelantar, get activa() { return activa; }, get pausado() { return pausado; }, restaurar: () => { Date.now = orig; } };
+  return { motor, log, eventos, controlador, velocidades, supers, armadas, ponerTiempo: t => { tiempo = t; }, terminar, asentar, adelantar, get activa() { return activa; }, get pausado() { return pausado; }, restaurar: () => { Date.now = orig; } };
 }
 
 test('motor: ejecuta el plan paso a paso sin solapes', async () => {
@@ -290,71 +291,95 @@ test('motor: «sólo guardadas» sólo precarga y reproduce las palabras guardad
   e.restaurar();
 });
 
-test('plan: recitación con palabras guardadas → se recita hasta el final de la palabra, se dice su significado y se repite esa palabra', () => {
+test('plan: recitación con palabras guardadas → recitación hasta el INICIO de la palabra, palabra (quedo) + significado superpuestos, y la recitación sigue desde la palabra', () => {
   const g = { modo: MODOS.GUARDADAS, pausaMs: 0, pausaPalabraMs: 0 };
   // palabras: 0 → [0,500], 1 → [510,900], 2 → [910,1500]
-  assert.equal(tipos(construirPlan(ale({ guardadas: [2] }), g)), 'T R[0-1500] S2 R[910-]', 'ej.: recita hasta «al-ʿālamīn» incluida, dice el significado y recita «al-ʿālamīn» otra vez');
-  assert.equal(tipos(construirPlan(ale({ guardadas: [1] }), g)), 'T R[0-900] S1 R[510-]', 'tras el significado se repite la palabra y sigue el resto');
-  assert.equal(tipos(construirPlan(ale({ guardadas: [1, 2] }), g)), 'T R[0-1500] S1 S2 R[510-]', 'dos palabras guardadas seguidas = un grupo: se recitan juntas, se traducen juntas y se vuelven a recitar juntas');
-  assert.equal(tipos(construirPlan(ale({ guardadas: [2, 0] }), g)), 'T R[0-500] S0 R[0-1500] S2 R[910-]', 'orden de aparición; la 1.ª palabra se pronuncia completa antes de su significado');
-  assert.equal(tipos(construirPlan(ale({ guardadas: [1, 1, 9, -2] }), g)), 'T R[0-900] S1 R[510-]');
+  assert.equal(tipos(construirPlan(ale({ guardadas: [2] }), g)), 'T R[0-910] P2 R[910-]', 'ej.: recita hasta antes de «al-ʿālamīn», superpone palabra+significado y sigue desde la palabra');
+  assert.equal(tipos(construirPlan(ale({ guardadas: [1] }), g)), 'T R[0-510] P1 R[510-]');
+  assert.equal(tipos(construirPlan(ale({ guardadas: [1, 2] }), g)), 'T R[0-510] P12 R[510-]', 'palabras seguidas = un grupo');
+  assert.equal(tipos(construirPlan(ale({ guardadas: [2, 0] }), g)), 'T P0 R[0-910] P2 R[910-]', 'una palabra guardada al inicio: se omite el tramo previo vacío');
+  assert.equal(tipos(construirPlan(ale({ guardadas: [1, 1, 9, -2] }), g)), 'T R[0-510] P1 R[510-]');
+  const p = construirPlan(ale({ guardadas: [2] }), g).pasos.find(x => x.tipo === 'superpuesto');
+  assert.deepEqual([p.desdeMs, p.hastaMs, p.volumen], [910, 1500, 0.12], 'la palabra suena de 910 a 1500 ms al 12 % de volumen');
+  // sin pausas adicionales: sólo la de bloque tras la traducción
   const c = construirPlan(ale({ guardadas: [2] }), { ...g, pausaMs: 400, pausaPalabraMs: 120 });
-  assert.equal(tipos(c), 'T _ R[0-1500] _ S2 _ R[910-]'); assert.deepEqual(c.pasos.filter(x => x.tipo === 'pausa').map(x => x.ms), [400, 120, 120]);
+  assert.equal(tipos(c), 'T _ R[0-910] P2 R[910-]'); assert.deepEqual(c.pasos.filter(x => x.tipo === 'pausa').map(x => x.ms), [400]);
+  // la recitación que se reanuda empieza en la palabra y el siguiente grupo NO la vuelve a disparar
+  const pasos = construirPlan(ale({ nPalabras: 4, clips: [{ ini: 0, fin: 500 }, { ini: 510, fin: 900 }, { ini: 910, fin: 1400 }, { ini: 1410, fin: 2000 }], significados: ['a', 'b', 'c', 'd'], guardadas: [1, 3] }), g);
+  assert.equal(tipos(pasos), 'T R[0-510] P1 R[510-1410] P3 R[1410-]', 'cada tramo termina donde empieza la siguiente palabra guardada, sin volver a incluirla en una superposición anterior');
+  assert.equal(pasos.pasos.filter(x => x.tipo === 'superpuesto').length, 2);
 });
 test('plan: recitación con palabras guardadas — casos sin intercalar (se recita completa y se avisa)', () => {
   const g = { modo: MODOS.GUARDADAS, pausaMs: 0, pausaPalabraMs: 0 };
   const sin = construirPlan(ale({ guardadas: [] }), g); assert.equal(tipos(sin), 'T R'); assert.match(sin.avisos[0], /Sin palabras guardadas/);
   const noFiable = construirPlan(ale({ guardadas: [1], palabrasFiables: false, clips: null }), g); assert.equal(tipos(noFiable), 'T R'); assert.match(noFiable.avisos[0], /segmentación fiable/);
-  assert.equal(tipos(construirPlan(ale({ guardadas: [1] }), { ...g, glosas: false })), 'T R', 'sin glosas no hay significados que intercalar');
+  assert.equal(tipos(construirPlan(ale({ guardadas: [1] }), { ...g, glosas: false })), 'T R', 'sin glosas no hay significados que superponer');
   assert.equal(tipos(construirPlan(ale({ guardadas: [1], significados: ['a', '', 'c'] }), g)), 'T R', 'palabra guardada sin significado: no se intercala');
-  assert.equal(tipos(construirPlan(ale({ guardadas: [2] }), { ...g, traduccion: false })), 'R[0-1500] S2 R[910-]');
-  // repeticiones por aleya: se repite todo el recorrido intercalado
-  const r = construirPlan(ale({ guardadas: [2] }), { ...g, repAleya: 2 }); assert.equal(tipos(r), 'T R[0-1500] S2 R[910-] R[0-1500] S2 R[910-]');
+  assert.equal(tipos(construirPlan(ale({ guardadas: [2] }), { ...g, traduccion: false })), 'R[0-910] P2 R[910-]');
+  assert.equal(tipos(construirPlan(ale({ guardadas: [2] }), { ...g, repAleya: 2 })), 'T R[0-910] P2 R[910-] R[0-910] P2 R[910-]', 'repeticiones: se repite todo el recorrido');
 });
-test('motor: recitación con palabras guardadas ejecuta tramos reales y el significado en el punto exacto', async () => {
+test('plan: palabras guardadas seguidas forman un grupo y las separadas, cada una el suyo', () => {
+  const g = { modo: MODOS.GUARDADAS, pausaMs: 0, pausaPalabraMs: 0 };
+  const cuatro = o => ale({ nPalabras: 4, clips: [{ ini: 0, fin: 500 }, { ini: 510, fin: 900 }, { ini: 910, fin: 1400 }, { ini: 1410, fin: 2000 }], significados: ['a', 'b', 'c', 'd'], ...o });
+  assert.equal(tipos(construirPlan(cuatro({ guardadas: [1, 2] }), g)), 'T R[0-510] P12 R[510-]');
+  assert.equal(tipos(construirPlan(cuatro({ guardadas: [0, 1, 2] }), g)), 'T P012 R[0-]', 'tres seguidas desde el inicio');
+  assert.equal(tipos(construirPlan(cuatro({ guardadas: [0, 1, 3] }), g)), 'T P01 R[0-1410] P3 R[1410-]');
+  assert.equal(tipos(construirPlan(cuatro({ guardadas: [0, 2] }), g)), 'T P0 R[0-910] P2 R[910-]', 'no contiguas: no se agrupan');
+  assert.equal(tipos(construirPlan(cuatro({ guardadas: [2, 3] }), g)), 'T R[0-910] P23 R[910-]', 'grupo al final');
+  assert.equal(tipos(construirPlan(cuatro({ guardadas: [1, 2], significados: ['a', 'b', '', 'd'] }), g)), 'T R[0-510] P1 R[510-]', 'una guardada sin significado no entra al grupo');
+});
+test('motor: recitación con palabras guardadas — la palabra (quedo) y su significado se superponen y la recitación vuelve a la palabra', async () => {
   const e = entorno({ prefs: { modo: MODOS.GUARDADAS, autoavance: false }, datos: () => ale({ guardadas: [2], urlsSignificado: ['g1', 'g2', 'g3'] }) });
   const pre = []; e.controlador.precargar = u => pre.push(...u);
   await e.motor.reproducir(0); await e.asentar();
+  assert.deepEqual(e.armadas, [], 'durante la traducción aún no hay nada que armar (el siguiente paso es un tramo)');
   for (let k = 0; k < 4; k++) { e.terminar(); await e.asentar(); }
-  assert.deepEqual(e.log.filter(x => !x.startsWith('cancelar')), ['traduccion', 'clip:0-1500', 'traduccion', 'clip:910-null'], 'traducción · recitación hasta el final de la palabra · significado (voz) · recitación que vuelve a la palabra');
+  assert.deepEqual(e.log.filter(x => !x.startsWith('cancelar')), ['traduccion', 'clip:0-910', 'super:910-1500', 'clip:910-null'], 'traducción · recitación hasta la palabra · SUPERPOSICIÓN (un solo paso) · recitación desde la palabra');
+  assert.ok(!e.log.some(x => x.startsWith('significado')), 'el significado ya no es un paso aparte');
+  const sp = e.supers[0];
+  assert.deepEqual([sp.desdeMs, sp.hastaMs, sp.volumen, sp.regresarAMs], [910, 1500, 0.12, 910]);
+  assert.deepEqual(sp.voces.map(v => [v.url, v.texto]), [['g3', 'c']], 'su significado, en el mismo paso');
   assert.ok(pre.includes('g3') && !pre.includes('g1'), 'sólo se precarga el significado de la palabra guardada');
+  assert.ok(e.armadas.includes('g3'), 'la voz se deja armada antes de la superposición para que arranque a la vez');
   assert.equal(e.motor.estado, 'terminado');
   e.restaurar();
 });
-
-test('plan: palabras guardadas seguidas forman un grupo (recitación del grupo → sus significados → el grupo otra vez y el resto)', () => {
-  const g = { modo: MODOS.GUARDADAS, pausaMs: 0, pausaPalabraMs: 0 };
-  const cuatro = o => ale({ nPalabras: 4, clips: [{ ini: 0, fin: 500 }, { ini: 510, fin: 900 }, { ini: 910, fin: 1400 }, { ini: 1410, fin: 2000 }], significados: ['a', 'b', 'c', 'd'], ...o });
-  // Ej. 1:5 (iyyaka · na'budu · wa·iyyaka · nasta'inu) con las palabras 2 y 3 guardadas
-  assert.equal(tipos(construirPlan(cuatro({ guardadas: [1, 2] }), g)), 'T R[0-1400] S1 S2 R[510-]');
-  assert.equal(tipos(construirPlan(cuatro({ guardadas: [0, 1, 2] }), g)), 'T R[0-1400] S0 S1 S2 R[0-]', 'tres seguidas');
-  assert.equal(tipos(construirPlan(cuatro({ guardadas: [0, 1, 3] }), g)), 'T R[0-900] S0 S1 R[0-2000] S3 R[1410-]', 'un grupo y una palabra suelta: cada uno por separado');
-  assert.equal(tipos(construirPlan(cuatro({ guardadas: [0, 2] }), g)), 'T R[0-500] S0 R[0-1400] S2 R[910-]', 'no contiguas: no se agrupan');
-  assert.equal(tipos(construirPlan(cuatro({ guardadas: [2, 3] }), g)), 'T R[0-2000] S2 S3 R[910-]', 'grupo al final');
-  assert.equal(tipos(construirPlan(cuatro({ guardadas: [1, 2], significados: ['a', 'b', '', 'd'] }), g)), 'T R[0-900] S1 R[510-]', 'una guardada sin significado no entra al grupo');
-  const c = construirPlan(cuatro({ guardadas: [1, 2] }), { ...g, pausaMs: 400, pausaPalabraMs: 120 });
-  assert.equal(tipos(c), 'T _ R[0-1400] _ S1 _ S2 _ R[510-]'); assert.deepEqual(c.pasos.filter(x => x.tipo === 'pausa').map(x => x.ms), [400, 120, 120, 120]);
-  assert.equal(tipos(construirPlan(cuatro({ guardadas: [1, 2] }), { ...g, repAleya: 2 })), 'T R[0-1400] S1 S2 R[510-] R[0-1400] S1 S2 R[510-]');
-});
-
-test('motor: marcar una palabra en pausa NO reinicia la aleya: sigue desde el mismo instante de la recitación y aplica el plan nuevo', async () => {
-  const e = entorno({ prefs: { modo: MODOS.GUARDADAS, autoavance: false }, datos: () => ale({ guardadas: [2], urlsSignificado: ['g1', 'g2', 'g3'] }) });
+test('motor: la superposición de un grupo lleva sus significados en orden; y no hay otra reproducción aislada de la palabra', async () => {
+  const e = entorno({ prefs: { modo: MODOS.GUARDADAS, autoavance: false, traduccion: false, pausaPalabraMs: 80 }, datos: () => ale({ guardadas: [1, 2], urlsSignificado: ['g1', 'g2', 'g3'] }) });
   await e.motor.reproducir(0); await e.asentar();
-  e.terminar(); await e.asentar();                                  // termina la traducción → empieza el tramo [0-1500]
-  assert.equal(e.log.at(-1), 'clip:0-1500');
-  e.ponerTiempo(700); e.motor.pausar(); await e.asentar();
-  const eventosAntes = e.eventos.filter(x => x.tipo === 'aleya').length;
-  e.motor.replanificar({ guardadas: [1, 2] });                       // el usuario marca la palabra 2 (seguida de la 3) con la escucha en pausa
-  await e.asentar();
-  assert.equal(e.motor.estado, 'pausado'); assert.equal(e.eventos.filter(x => x.tipo === 'aleya').length, eventosAntes, 'no se recarga ni se repinta la aleya');
-  assert.equal(e.motor.aleya, 0);
-  assert.deepEqual(e.motor.plan.filter(x => x.tipo !== 'pausa').map(x => x.tipo + (x.i ?? '') + (x.desdeMs !== undefined ? `[${x.desdeMs}-${x.hastaMs ?? ''}]` : '')), ['traduccion', 'tramo[0-1500]', 'significado1', 'significado2', 'tramo[510-]'], 'plan nuevo: las dos palabras forman un grupo');
-  e.motor.alternar(); await e.asentar();
-  assert.equal(e.log.at(-1), 'clip:700-1500', 'continúa desde 700 ms, no desde el principio');
-  assert.ok(!e.log.slice(-3).includes('traduccion') || e.log.at(-1) === 'clip:700-1500');
-  for (let k = 0; k < 4; k++) { e.terminar(); await e.asentar(); }
-  assert.deepEqual(e.log.filter(x => !x.startsWith('cancelar')).slice(-4), ['clip:700-1500', 'traduccion', 'traduccion', 'clip:510-null'], 'después, los dos significados y la recitación del grupo');
+  for (let k = 0; k < 3; k++) { e.terminar(); await e.asentar(); }
+  assert.deepEqual(e.log.filter(x => !x.startsWith('cancelar')), ['clip:0-510', 'super:510-1500', 'clip:510-null']);
+  assert.deepEqual(e.supers[0].voces.map(v => v.url), ['g2', 'g3']); assert.equal(e.supers[0].huecoMs, 80);
+  assert.equal(e.log.filter(x => x.startsWith('arabe') || x.startsWith('traduccion')).length, 0, 'no hay voz árabe sintética ni reproducción aislada');
   e.restaurar();
+});
+test('motor: pausa/reanudación/salto durante la superposición', async () => {
+  const e = entorno({ prefs: { modo: MODOS.GUARDADAS, autoavance: false, traduccion: false }, datos: () => ale({ guardadas: [2], urlsSignificado: ['g1', 'g2', 'g3'] }) });
+  await e.motor.reproducir(0); await e.asentar(); e.terminar(); await e.asentar();       // empieza la superposición
+  assert.equal(e.log.at(-1), 'super:910-1500');
+  e.motor.pausar(); await e.asentar(); assert.equal(e.motor.estado, 'pausado'); assert.ok(e.pausado);
+  e.motor.reanudar(); await e.asentar(); assert.equal(e.motor.estado, 'reproduciendo'); assert.ok(!e.pausado);
+  assert.equal(e.log.filter(x => x === 'super:910-1500').length, 1, 'reanudar no repite la superposición');
+  e.motor.siguiente(); await e.asentar();
+  assert.ok(e.log.includes('cancelar:super:910-1500'), 'cambiar de aleya cancela la superposición pendiente'); assert.equal(e.motor.aleya, 1);
+  e.restaurar();
+});
+test('motor: marcar una palabra en pausa NO reinicia la aleya: sigue desde el mismo instante y aplica el plan nuevo', async () => {
+  // a) pausado en la recitación ANTES del grupo nuevo: sigue desde ahí hasta el inicio de la palabra
+  let e = entorno({ prefs: { modo: MODOS.GUARDADAS, autoavance: false, traduccion: false }, datos: () => ale({ guardadas: [2], urlsSignificado: ['g1', 'g2', 'g3'] }) });
+  await e.motor.reproducir(0); await e.asentar();
+  assert.equal(e.log.at(-1), 'clip:0-910'); e.ponerTiempo(300); e.motor.pausar(); await e.asentar();
+  const aleyas = e.eventos.filter(x => x.tipo === 'aleya').length;
+  e.motor.replanificar({ guardadas: [1, 2] }); await e.asentar();
+  assert.equal(e.motor.estado, 'pausado'); assert.equal(e.eventos.filter(x => x.tipo === 'aleya').length, aleyas, 'no se recarga la aleya'); assert.equal(e.motor.aleya, 0);
+  assert.deepEqual(e.motor.plan.map(x => x.tipo + (x.significados ?? '')), ['tramo', 'superpuesto1,2', 'tramo']);
+  e.motor.alternar(); await e.asentar(); assert.equal(e.log.at(-1), 'clip:300-510', 'continúa desde 300 ms hasta donde empieza el grupo, no desde 0');
+  e.terminar(); await e.asentar(); assert.equal(e.log.at(-1), 'super:510-1500'); e.restaurar();
+  // b) pausado DENTRO de la palabra recién marcada: se traduce ahora (no se salta)
+  e = entorno({ prefs: { modo: MODOS.GUARDADAS, autoavance: false, traduccion: false }, datos: () => ale({ guardadas: [2], urlsSignificado: ['g1', 'g2', 'g3'] }) });
+  await e.motor.reproducir(0); await e.asentar(); e.ponerTiempo(700); e.motor.pausar(); await e.asentar();
+  e.motor.replanificar({ guardadas: [1, 2] }); await e.asentar(); e.motor.alternar(); await e.asentar();
+  assert.equal(e.log.at(-1), 'super:510-1500', 'al marcar la palabra que acaba de sonar, su grupo se superpone ahora'); e.restaurar();
 });
 test('motor: re-plan en pausa — en la traducción la conserva; en un significado lo retoma; sonando no toca el plan', async () => {
   // a) pausa durante la traducción: sigue la MISMA operación (no se reinicia) y luego rige el plan nuevo
@@ -362,10 +387,10 @@ test('motor: re-plan en pausa — en la traducción la conserva; en un significa
   await e.motor.reproducir(0); await e.asentar(); e.motor.pausar(); await e.asentar();
   const llamadas = e.log.length; e.motor.replanificar({ guardadas: [0] }); await e.asentar();
   assert.equal(e.log.length, llamadas, 'no se cancela ni se relanza la traducción'); e.motor.alternar(); await e.asentar();
-  e.terminar(); await e.asentar(); assert.equal(e.log.at(-1), 'clip:0-500', 'tras la traducción rige el plan nuevo (palabra 1 guardada)'); e.restaurar();
-  // b) pausa durante un significado: se retoma ese mismo significado
-  e = entorno({ prefs: { modo: MODOS.GUARDADAS, autoavance: false }, datos: () => ale({ guardadas: [2] }) });
-  await e.motor.reproducir(0); await e.asentar(); e.terminar(); await e.asentar(); e.ponerTiempo(1500); e.terminar(); await e.asentar();
+  e.terminar(); await e.asentar(); assert.equal(e.log.at(-1), 'super:0-500', 'tras la traducción rige el plan nuevo (palabra 1 guardada)'); e.restaurar();
+  // b) combinada con «sólo guardadas»: pausa durante un significado → se retoma ese mismo significado
+  e = entorno({ prefs: { modo: MODOS.COMBINADA, autoavance: false, soloGuardadas: true }, datos: () => ale({ guardadas: [2] }) });
+  await e.motor.reproducir(0); await e.asentar(); e.terminar(); await e.asentar();
   assert.equal(e.log.at(-1), 'significado:c'); e.motor.pausar(); await e.asentar();
   e.motor.replanificar({ guardadas: [1, 2] }); await e.asentar(); e.motor.alternar(); await e.asentar();
   assert.equal(e.log.at(-1), 'significado:c', 'sigue en el significado de la palabra 3'); e.restaurar();
