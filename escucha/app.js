@@ -267,7 +267,7 @@ function actualizarSesionMultimedia() {
   try {
     navigator.mediaSession.metadata = new MediaMetadata({
       title: `${indice[sura].nombre} · aleya ${motor.aleya + 1}`, artist: rec, album: 'InterQuran Español · Escucha inmersiva',
-      artwork: [{ src: '/icons/icon-192.png', sizes: '192x192', type: 'image/png' }, { src: '/icons/icon-512.png', sizes: '512x512', type: 'image/png' }]
+      artwork: [{ src: '/icons/marca-192.png', sizes: '192x192', type: 'image/png' }, { src: '/icons/marca-512.png', sizes: '512x512', type: 'image/png' }]
     });
   } catch (e) {}
 }
