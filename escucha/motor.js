@@ -20,9 +20,6 @@ const FUNDIDO_CORTE_MS = 70;
 // significado de fondo.
 export const VOLUMEN_PALABRA_SUPERPUESTA = 1;
 export const VOLUMEN_SIGNIFICADO_SUPERPUESTO = 0.45;
-// Si al terminar la palabra al significado le queda MENOS que esto (ms), la recitación sigue sin detenerse y el final del significado termina de fondo;
-// si le queda más, se pausa la recitación hasta que acabe. 0 = esperar siempre.
-export const TOLERANCIA_COLA_SIGNIFICADO_MS = 350;
 export const ESTADOS = ['inactivo', 'cargando', 'reproduciendo', 'pausado', 'terminado', 'error'];
 
 export const PREFS_MOTOR = {
@@ -212,7 +209,7 @@ export function crearMotor({ controlador, obtenerAleya, total, alEvento = () => 
         return controlador.superponer({
           url: d.urlAudio, urlsAlt: d.urlsAlt, desdeMs: paso.desdeMs, hastaMs: paso.hastaMs, volumen: paso.volumenPalabra ?? VOLUMEN_PALABRA_SUPERPUESTA, volumenVoz: paso.volumenVoz ?? VOLUMEN_SIGNIFICADO_SUPERPUESTO,
           voces: paso.significados.map(i => ({ url: d.urlsSignificado?.[i] || null, texto: d.significados[i], lang: 'es-ES', velocidad: m.prefs.velocidadPalabras })),
-          huecoMs: m.prefs.pausaPalabraMs, velocidad: m.prefs.velocidad, alTiempo: rangos ? alTiempo : null, regresarAMs: paso.hastaMs, toleranciaColaMs: TOLERANCIA_COLA_SIGNIFICADO_MS
+          huecoMs: m.prefs.pausaPalabraMs, velocidad: m.prefs.velocidad, alTiempo: rangos ? alTiempo : null, regresarAMs: paso.hastaMs
         });
       }
       case 'recitacion': case 'tramo': {

@@ -6,8 +6,8 @@
 // 'ok' | 'cancelado' | 'error' | 'bloqueado' (autoplay denegado) | 'omitido'.
 
 // 0,1 s de silencio (WAV mono 8 kHz) para desbloquear el audio dentro de un gesto.
-const SILENCIO = (() => { const n = 800, b = new Uint8Array(44 + n * 2), v = new DataView(b.buffer), t = (o, x) => { for (let i = 0; i < x.length; i++) b[o + i] = x.charCodeAt(i); };
-  t(0, 'RIFF'); v.setUint32(4, 36 + n * 2, true); t(8, 'WAVEfmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true); v.setUint32(24, 8000, true); v.setUint32(28, 16000, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); t(36, 'data'); v.setUint32(40, n * 2, true);
+const SILENCIO = (() => { const n = 4410, b = new Uint8Array(44 + n * 2), v = new DataView(b.buffer), t = (o, x) => { for (let i = 0; i < x.length; i++) b[o + i] = x.charCodeAt(i); };
+  t(0, 'RIFF'); v.setUint32(4, 36 + n * 2, true); t(8, 'WAVEfmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true); v.setUint32(24, 44100, true); v.setUint32(28, 88200, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); t(36, 'data'); v.setUint32(40, n * 2, true);
   let s = ''; b.forEach(x => { s += String.fromCharCode(x); }); return 'data:audio/wav;base64,' + btoa(s); })();
 const dentroDe = (v, a, b) => Math.min(b, Math.max(a, v));
 
@@ -201,15 +201,15 @@ export function crearControlador({ elemento = new Audio(), sintesis = globalThis
   // La promesa se resuelve cuando han terminado AMBAS cosas: el principal queda pausado, a volumen 1 y colocado en `regresarAMs` (por defecto, el fin de la palabra: ya está ahí, sin buscar),
   // de modo que el siguiente reproducirClip() continúe la recitación desde ahí sin recargar ni buscar.
   const elVoz = new Audio(); elVoz.preload = 'auto';
-  let colaVoz = false;   // el final de un significado sigue sonando de fondo, ya bajo la recitación que continúa
+  let colaVoz = null;   // el final de un significado sigue sonando de fondo, ya bajo la recitación que continúa
   function armarVoz(url) {            // deja cargada la primera voz Y colocada en su inicio, para que arranque a la vez que la palabra (sin buscar al darle play)
     if (!url) return;
     if (elVoz.getAttribute('data-url') !== url) { elVoz.setAttribute('data-url', url); elVoz.src = cache.get(url)?.blob || url; try { elVoz.load(); } catch (e) {} }
     const rec = cache.get(url)?.recorte;
     if (rec) { const fijar = () => { try { if (Math.abs(elVoz.currentTime - rec.ini) > 0.02) elVoz.currentTime = rec.ini; } catch (e) {} }; if (elVoz.readyState >= 1) fijar(); else elVoz.addEventListener('loadedmetadata', fijar, { once: true }); }
   }
-  function superponer({ url, urlsAlt = [], desdeMs, hastaMs, volumen = 1, volumenVoz = 0.45, voces = [], huecoMs = 0, velocidad: v, alTiempo = null, regresarAMs = hastaMs, toleranciaColaMs = 0 }) {
-    detener();
+  function superponer({ url, urlsAlt = [], desdeMs, hastaMs, volumen = 1, volumenVoz = 0.45, voces = [], huecoMs = 0, velocidad: v, alTiempo = null, regresarAMs = hastaMs }) {
+    pararCola(); detener();
     el.removeAttribute('data-origen');
     if (v) velocidad = v;
     return new Promise(resolver => {
@@ -242,13 +242,10 @@ export function crearControlador({ elemento = new Audio(), sintesis = globalThis
         const falta = fin - el.currentTime;
         if (falta <= 0.005) {
           if (alTiempo) alTiempo(fin * 1000); op.clipListo = true; try { el.volume = 1; } catch (e) {} ms.clear(op.temporizador);
-          // Si el significado ya terminó (o le queda muy poco), la recitación SIGUE sin detenerse: ni pausa ni reinicio → sin corte. El poco que
-          // quede del significado termina solo, de fondo. Si dura más, se pausa la recitación y se espera a que acabe (como se pidió).
-          if (restoVozMs() <= toleranciaColaMs) {
-            if (restoVozMs() > 0) { op.dejarCola = true; colaVoz = true; }
-            op.regresoListo = true; op.vocesListas = true; return terminar(op, 'ok');
-          }
-          el.pause(); return reposicionar();
+          // La recitación NUNCA se detiene a esperar al significado: sigue sin pausa ni reinicio. Si al significado (o a los que faltan del grupo) le
+          // queda por sonar, termina solo, de fondo y bajo la recitación (la «cola»), aunque dure más que la palabra.
+          if (restoVozMs() > 0) { op.dejarCola = true; colaVoz = op; }
+          op.regresoListo = true; op.vocesListas = true; return terminar(op, 'ok');
         }
         op.temporizador = ms.set(vigila, dentroDe(falta * 1000 / velocidad - 8, 4, 250));
       };
@@ -258,22 +255,22 @@ export function crearControlador({ elemento = new Audio(), sintesis = globalThis
       // B) los significados, uno tras otro, en el segundo reproductor (o con la voz del dispositivo si no hay mp3)
       const esperar = t => new Promise(ok => { op.tEspera = ms.set(ok, t); });
       const decirUna = voz => new Promise(listo => {
-        if (op.hecho) return listo();
+        if ((op.hecho && !op.dejarCola) || op.abortarCola) return listo();
         const hablaLocal = () => {
           if (!sintesis || typeof SpeechSynthesisUtterance === 'undefined' || !voz.texto) return listo();
           const u = new SpeechSynthesisUtterance(String(voz.texto).replace(/[—–]/g, ' ')); u.lang = voz.lang || lang; u.rate = Math.min(2, Math.max(.5, .95 * (voz.velocidad || 1))); u.volume = volumenVoz;
           const vs = sintesis.getVoices?.() || [], f = vs.find(x => x.lang?.toLowerCase().startsWith(u.lang.toLowerCase())) || vs.find(x => x.lang?.toLowerCase().startsWith(u.lang.slice(0, 2).toLowerCase())); if (f) u.voice = f;
           const h = op.habla = { u, empezo: false, tim: null };
-          const fin2 = () => { ms.clear(h.tim); ms.clear(h.tope); if (op.habla === h) op.habla = null; listo(); };
+          const fin2 = () => { ms.clear(h.tim); ms.clear(h.tope); if (op.habla === h) op.habla = null; listo(); }; h.fin2 = fin2;
           u.onstart = () => { h.empezo = true; ms.clear(h.tim); }; u.onend = fin2; u.onerror = fin2;
           h.tim = ms.set(() => { if (!h.empezo && !op.pausado) fin2(); }, 2500); h.tope = ms.set(fin2, 12000);
           try { sintesis.speak(u); } catch (e) { fin2(); }
         };
         if (!voz.url) return hablaLocal();
         const pre = cache.get(voz.url), rec = pre?.recorte;       // sin el silencio inicial/final del mp3
-        const v2 = { rec, hecho: false, listo };
+        const v2 = { rec, hecho: false, listo }; v2.acabar = () => acabar('ok');
         op.voz = v2;
-        const acabar = r => { if (v2.hecho) return; v2.hecho = true; ms.clear(op.tVoz); elVoz.removeEventListener('ended', alFinal); elVoz.removeEventListener('error', alError); try { elVoz.pause(); } catch (e) {} if (op.hecho && op.dejarCola) { colaVoz = false; try { elVoz.volume = 1; } catch (e) {} } if (op.voz === v2) op.voz = null; if (r === 'error') hablaLocal(); else listo(); };
+        const acabar = r => { if (v2.hecho) return; v2.hecho = true; ms.clear(op.tVoz); elVoz.removeEventListener('ended', alFinal); elVoz.removeEventListener('error', alError); try { elVoz.pause(); } catch (e) {} if (op.hecho && op.dejarCola && op.vozIdx >= voces.length - 1 && !op.habla) { if (colaVoz === op) colaVoz = null; try { elVoz.volume = 1; } catch (e) {} } if (op.voz === v2) op.voz = null; if (r === 'error') hablaLocal(); else listo(); };
         const alFinal = () => acabar('ok'), alError = () => acabar('error');
         const vigilaVoz = () => {
           if (v2.hecho || (op.hecho && !op.dejarCola) || op.pausado) return;
@@ -287,14 +284,16 @@ export function crearControlador({ elemento = new Audio(), sintesis = globalThis
         if (rec && Math.abs(elVoz.currentTime - rec.ini) > 0.02) { try { elVoz.currentTime = rec.ini; } catch (e) {} }   // si ya está colocada (armarVoz), no se busca de nuevo
         elVoz.play().then(() => { if (!v2.hecho) v2.arrancar(); }).catch(e => { if (v2.hecho) return; if (e?.name === 'NotAllowedError') { acabar('error'); return; } if (e?.name === 'AbortError' && op.pausado) return; acabar('error'); });
       });
-      const compuerta = async () => { while (op.pausado && !op.hecho) await new Promise(ok => { op.alReanudar = ok; }); };   // en pausa no arranca ninguna voz nueva
+      const compuerta = async () => { while (op.pausado && !op.abortarCola && (!op.hecho || op.dejarCola)) await new Promise(ok => { op.alReanudar = ok; }); };   // en pausa no arranca ninguna voz nueva
       const decir = async () => {
-        for (let k = 0; k < voces.length && !op.hecho; k++) {
+        const sigue = () => !op.abortarCola && (!op.hecho || op.dejarCola);
+        for (let k = 0; k < voces.length && sigue(); k++) {
           op.vozIdx = k;
           if (k && huecoMs > 0) await esperar(huecoMs);
-          await compuerta(); if (op.hecho) return;
+          await compuerta(); if (!sigue()) return;
           await decirUna(voces[k]);
         }
+        if (op.dejarCola) { if (colaVoz === op) colaVoz = null; try { elVoz.volume = 1; } catch (e) {} }
         op.vocesListas = true; comprobar();
       };
 
@@ -310,13 +309,19 @@ export function crearControlador({ elemento = new Audio(), sintesis = globalThis
         if (op.voz && !op.voz.hecho) elVoz.play().then(() => op.voz?.arrancar?.()).catch(() => {});
         if (op.habla) { try { sintesis.speak(op.habla.u); } catch (e) {} }
       };
+      op.abortar = () => {      // corta la cola de voces que sigue de fondo (cambio de aleya, parada, nueva superposición)
+        op.abortarCola = true; ms.clear(op.tVoz); ms.clear(op.tEspera); op.alReanudar?.(); op.alReanudar = null;
+        if (op.habla) { const h = op.habla; ms.clear(h.tim); ms.clear(h.tope); h.u.onend = h.u.onerror = h.u.onstart = null; try { sintesis.cancel(); } catch (e) {} op.habla = null; h.fin2?.(); }
+        if (op.voz && !op.voz.hecho) op.voz.acabar?.();
+        try { elVoz.pause(); elVoz.volume = 1; } catch (e) {}
+      };
       op.limpiar = () => {
         el.removeAttribute('data-superpuesto');
         try { el.volume = 1; } catch (e) {}
-        ms.clear(op.temporizador); if (!op.dejarCola) ms.clear(op.tVoz); ms.clear(op.tEspera); if (op.raf && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(op.raf);
+        ms.clear(op.temporizador); if (!op.dejarCola) { ms.clear(op.tVoz); ms.clear(op.tEspera); } if (op.raf && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(op.raf);
         if (op.alSeek) el.removeEventListener('seeked', op.alSeek);
         if (!op.dejarCola) { try { elVoz.pause(); elVoz.volume = 1; } catch (e) {} }
-        if (op.habla) { ms.clear(op.habla.tim); ms.clear(op.habla.tope); op.habla.u.onend = op.habla.u.onerror = op.habla.u.onstart = null; try { sintesis.cancel(); } catch (e) {} op.habla = null; }
+        if (op.habla && !op.dejarCola) { ms.clear(op.habla.tim); ms.clear(op.habla.tope); op.habla.u.onend = op.habla.u.onerror = op.habla.u.onstart = null; try { sintesis.cancel(); } catch (e) {} op.habla = null; }
       };
 
       (async () => {
@@ -344,8 +349,8 @@ export function crearControlador({ elemento = new Audio(), sintesis = globalThis
 
   // Posición (ms) dentro de la grabación si hay un clip en curso o en pausa; null si no.
   function tiempoMs() { return actual?.tipo === 'clip' ? el.currentTime * 1000 : null; }
-  function pausar() { actual?.pausar?.(); if (colaVoz) { try { elVoz.pause(); } catch (e) {} } }
-  function reanudar() { actual?.reanudar?.(); if (colaVoz && elVoz.paused) elVoz.play().catch(() => {}); }
+  function pausar() { actual?.pausar?.(); if (colaVoz && colaVoz !== actual) colaVoz.pausar?.(); }
+  function reanudar() { actual?.reanudar?.(); if (colaVoz && colaVoz !== actual) colaVoz.reanudar?.(); }
   // `detener` corta sólo la operación en curso (lo usan las operaciones nuevas al empezar); `cancelar` además corta el final de un significado que
   // quedó sonando de fondo bajo la recitación (lo usa el motor al saltar de aleya, parar, etc.).
   function detener() {
@@ -353,7 +358,7 @@ export function crearControlador({ elemento = new Audio(), sintesis = globalThis
     try { if (op.tipo === 'local') sintesis?.cancel(); else el.pause(); } catch (e) {}
     terminar(op, 'cancelado');
   }
-  function pararCola() { if (colaVoz) { colaVoz = false; try { elVoz.pause(); elVoz.volume = 1; } catch (e) {} } }
+  function pararCola() { if (colaVoz) { const c = colaVoz; colaVoz = null; c.abortar?.(); } }
   function cancelar() { pararCola(); detener(); }
   return { desbloquear, precargar, armarVoz, superponer, tiempoMs, reproducirClip, hablar, hablarLocal, pausar, reanudar, cancelar, velocidad(v) { velocidad = v; el.playbackRate = v; }, elemento: el, elementoVoz: elVoz };
 }

@@ -667,7 +667,7 @@ await prueba('recitación SIN corte tras la palabra: si el significado ya termin
   assert.equal(await p.evaluate(() => window.__escucha.controlador.elemento.volume), 1); assert.deepEqual(p.errores, []); await p.ctx.close();
 });
 
-await prueba('si al terminar la palabra al significado le queda poco (≤ 350 ms), la recitación sigue sin detenerse y el final del significado termina de fondo', async () => {
+await prueba('si al terminar la palabra al significado le queda poco la recitación sigue sin detenerse y el final del significado termina de fondo', async () => {
   peticiones.tonoGlosa = 330;     // el significado dura ~100–150 ms más que la palabra (más el arranque del segundo reproductor)
   try {
     const p = await pagina({ preparar: () => { if (!localStorage.getItem('qwords')) localStorage.setItem('qwords', JSON.stringify({ '1:1:3': { sura: 1, aleya: 1, pos: 3, ar: 'x' } })); } });
@@ -696,19 +696,17 @@ await prueba('saltar de aleya mientras termina el final del significado de fondo
   } finally { peticiones.tonoGlosa = 0; }
 });
 
-await prueba('superposición con un significado MÁS LARGO que la palabra: la recitación espera a que ambos terminen y sigue sin silencios añadidos', async () => {
+await prueba('superposición con un significado MÁS LARGO que la palabra: la recitación NO se detiene; el significado termina de fondo', async () => {
   peticiones.tonoGlosa = 900;
   try {
     const p = await pagina({ preparar: () => { if (!localStorage.getItem('qwords')) localStorage.setItem('qwords', JSON.stringify({ '1:1:3': { sura: 1, aleya: 1, pos: 3, ar: 'x' } })); } });
     await modo(p, 'recitacion-guardadas'); await ajustes(p, { autoavance: false, traduccion: false });
     await p.click('#play'); await esperarEstado(p, 'terminado', 30000);
-    const m = await muestras(p), f = fases(m);
-    const dVoz = rango(f.voz.map(x => ({ t: x.at }))), fin = Math.max(...f.voz.map(x => x.at)), ini = f.despues[0]?.at;
-    assert.ok(f.voz.length > 0 && f.despues.length > 0);
-    assert.ok(ini >= fin - 40, `la recitación reanuda sólo cuando la voz ya terminó (voz hasta ${fin.toFixed(0)}, recitación desde ${ini.toFixed(0)})`);
-    if (process.env.ESC_DIAG) console.log('    hueco voz→recitación: ' + (ini - fin).toFixed(0) + ' ms');
-    assert.ok(ini - fin < 250, `y lo hace enseguida, sin silencio añadido (${(ini - fin).toFixed(0)} ms de hueco)`);
-    assert.ok(f.solapa.length > 0 && Math.max(...f.solapa.map(x => x.at)) < ini, 'la palabra terminó antes que la voz y no se repite');
+    const m = await muestras(p), c = continuidad(m);
+    assert.equal(c.pausas, 0, 'sin pausa aunque el significado dure más que la palabra'); assert.equal(c.atras, 0); assert.ok(c.maxSalto < 100, `sin huecos: ${c.maxSalto.toFixed(0)} ms`);
+    const cola = m.filter(x => !x.p && /001001/.test(x.u) && x.t > 840 && !x.p2 && /tts-glosa/.test(x.u2));
+    assert.ok(cola.length >= 3, `el significado sigue sonando de fondo bajo la recitación (${cola.length} muestras)`);
+    assert.ok(cola.every(x => x.v === 1 && x.v2 > 0.4 && x.v2 < 0.5), 'recitación a volumen normal, significado al 45 %');
     assert.deepEqual(p.errores, []); await p.ctx.close();
   } finally { peticiones.tonoGlosa = 0; }
 });

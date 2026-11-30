@@ -342,7 +342,7 @@ test('motor: recitación con palabras guardadas — la palabra (quedo) y su sign
   assert.ok(pre.includes('g3') && !pre.includes('g1'), 'sólo se precarga el significado de la palabra guardada');
   assert.ok(e.armadas.includes('g3'), 'la voz se deja armada antes de la superposición para que arranque a la vez');
   assert.deepEqual(e.clips.map(c => c.sinPausa), [true, false], 'el tramo que desemboca en la palabra NO detiene el audio (sin corte); el último sí termina');
-  assert.equal(e.clips[0].fundidoMs, 0, 'y sin fundido de salida (no hay corte que suavizar)'); assert.equal(e.supers[0].toleranciaColaMs, 350, 'si al significado le queda poco al acabar la palabra, la recitación no se detiene');
+  assert.equal(e.clips[0].fundidoMs, 0, 'y sin fundido de salida (no hay corte que suavizar)'); assert.equal(e.supers[0].toleranciaColaMs, undefined, 'la recitación nunca espera al significado');
   assert.equal(e.motor.estado, 'terminado');
   e.restaurar();
 });
@@ -400,4 +400,9 @@ test('motor: re-plan en pausa — en la traducción la conserva; en un significa
   e = entorno({ prefs: { modo: MODOS.GUARDADAS, autoavance: false }, datos: () => ale({ guardadas: [2] }) });
   await e.motor.reproducir(0); await e.asentar();
   const antes = JSON.stringify(e.motor.plan); e.motor.replanificar({ guardadas: [0, 1, 2] }); assert.equal(JSON.stringify(e.motor.plan), antes); assert.equal(e.motor.estado, 'reproduciendo'); e.restaurar();
+});
+
+test('el audio de silencio que desbloquea la reproducción es de 44,1 kHz (no 8 kHz, que sonaba «de tarro» en el primer audio)', async () => {
+  const fs = await import('node:fs'), src = fs.readFileSync(new URL('../escucha/audio.js', import.meta.url), 'utf8');
+  assert.match(src, /setUint32\(24, 44100, true\)/); assert.doesNotMatch(src, /setUint32\(24, 8000/);
 });
