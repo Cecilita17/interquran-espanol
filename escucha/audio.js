@@ -203,7 +203,7 @@ export function crearControlador({ elemento = new Audio(), sintesis = globalThis
     if (!url || elVoz.getAttribute('data-url') === url) return;
     elVoz.setAttribute('data-url', url); elVoz.src = cache.get(url)?.blob || url; try { elVoz.load(); } catch (e) {}
   }
-  function superponer({ url, urlsAlt = [], desdeMs, hastaMs, volumen = 1, volumenVoz = 0.35, voces = [], huecoMs = 0, velocidad: v, alTiempo = null, regresarAMs = hastaMs }) {
+  function superponer({ url, urlsAlt = [], desdeMs, hastaMs, volumen = 1, volumenVoz = 0.45, voces = [], huecoMs = 0, velocidad: v, alTiempo = null, regresarAMs = hastaMs }) {
     cancelar();
     el.removeAttribute('data-origen');
     if (v) velocidad = v;

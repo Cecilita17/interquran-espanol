@@ -619,7 +619,7 @@ await prueba('la última aleya usada se comparte con el lector en ambos sentidos
   await p.ctx.close();
 });
 
-await prueba('modo «recitación con mis palabras»: la palabra amarilla suena a volumen normal con su significado de fondo (35 %) y la recitación sigue DESPUÉS de ella, sin repetirla', async () => {
+await prueba('modo «recitación con mis palabras»: la palabra amarilla suena a volumen normal con su significado de fondo (45 %) y la recitación sigue DESPUÉS de ella, sin repetirla', async () => {
   peticiones.tonoGlosa = 0;
   const p = await pagina({ preparar: () => { if (!localStorage.getItem('qwords')) localStorage.setItem('qwords', JSON.stringify({ '1:1:3': { sura: 1, aleya: 1, pos: 3, ar: 'x' }, '1:3:1': { sura: 1, aleya: 3, pos: 1, ar: 'z' } })); } });
   await modo(p, 'recitacion-guardadas'); await ajustes(p, { autoavance: false });
@@ -628,7 +628,7 @@ await prueba('modo «recitación con mis palabras»: la palabra amarilla suena a
   const m = await muestras(p), f = fases(m);
   assert.ok(f, 'hubo una fase de superposición');
   assert.ok(f.mezcla.length >= 3, `la palabra (recitación) y su significado suenan A LA VEZ: ${f.mezcla.length} muestras simultáneas`);
-  assert.ok(f.mezcla.every(x => x.v === 1), 'la palabra de la recitación suena a volumen NORMAL'); assert.ok(f.mezcla.every(x => x.v2 > 0.3 && x.v2 < 0.4), 'el significado suena de fondo, al ~35 % de volumen');
+  assert.ok(f.mezcla.every(x => x.v === 1), 'la palabra de la recitación suena a volumen NORMAL'); assert.ok(f.mezcla.every(x => x.v2 > 0.4 && x.v2 < 0.5), 'el significado suena de fondo, al ~45 % de volumen');
   const [a0, a1] = rango(f.previo), [b0, b1] = rango(f.solapa), [c0, c1] = rango(f.despues);
   assert.ok(a0 < 120 && a1 <= 590, `antes: la recitación llega hasta el inicio de la palabra (560 ms): ${a0.toFixed(0)}–${a1.toFixed(0)}`);
   assert.ok(b0 >= 520 && b1 <= 860, `la superposición reproduce la palabra (560–820 ms): ${b0.toFixed(0)}–${b1.toFixed(0)}`);
