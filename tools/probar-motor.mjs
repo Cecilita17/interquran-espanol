@@ -294,19 +294,19 @@ test('motor: «sólo guardadas» sólo precarga y reproduce las palabras guardad
 test('plan: recitación con palabras guardadas → recitación hasta el INICIO de la palabra, palabra (quedo) + significado superpuestos, y la recitación sigue desde la palabra', () => {
   const g = { modo: MODOS.GUARDADAS, pausaMs: 0, pausaPalabraMs: 0 };
   // palabras: 0 → [0,500], 1 → [510,900], 2 → [910,1500]
-  assert.equal(tipos(construirPlan(ale({ guardadas: [2] }), g)), 'T R[0-910] P2 R[910-]', 'ej.: recita hasta antes de «al-ʿālamīn», superpone palabra+significado y sigue desde la palabra');
-  assert.equal(tipos(construirPlan(ale({ guardadas: [1] }), g)), 'T R[0-510] P1 R[510-]');
-  assert.equal(tipos(construirPlan(ale({ guardadas: [1, 2] }), g)), 'T R[0-510] P12 R[510-]', 'palabras seguidas = un grupo');
-  assert.equal(tipos(construirPlan(ale({ guardadas: [2, 0] }), g)), 'T P0 R[0-910] P2 R[910-]', 'una palabra guardada al inicio: se omite el tramo previo vacío');
-  assert.equal(tipos(construirPlan(ale({ guardadas: [1, 1, 9, -2] }), g)), 'T R[0-510] P1 R[510-]');
+  assert.equal(tipos(construirPlan(ale({ guardadas: [2] }), g)), 'T R[0-910] P2 R[1500-]', 'ej.: recita hasta antes de «al-ʿālamīn», superpone palabra (quedo)+significado y sigue DESPUÉS de la palabra, sin repetirla');
+  assert.equal(tipos(construirPlan(ale({ guardadas: [1] }), g)), 'T R[0-510] P1 R[900-]');
+  assert.equal(tipos(construirPlan(ale({ guardadas: [1, 2] }), g)), 'T R[0-510] P12 R[1500-]', 'palabras seguidas = un grupo');
+  assert.equal(tipos(construirPlan(ale({ guardadas: [2, 0] }), g)), 'T P0 R[500-910] P2 R[1500-]', 'una palabra guardada al inicio: se omite el tramo previo vacío y la recitación sigue tras la palabra');
+  assert.equal(tipos(construirPlan(ale({ guardadas: [1, 1, 9, -2] }), g)), 'T R[0-510] P1 R[900-]');
   const p = construirPlan(ale({ guardadas: [2] }), g).pasos.find(x => x.tipo === 'superpuesto');
   assert.deepEqual([p.desdeMs, p.hastaMs, p.volumen], [910, 1500, 0.35], 'la palabra suena de 910 a 1500 ms al 35 % de volumen');
   // sin pausas adicionales: sólo la de bloque tras la traducción
   const c = construirPlan(ale({ guardadas: [2] }), { ...g, pausaMs: 400, pausaPalabraMs: 120 });
-  assert.equal(tipos(c), 'T _ R[0-910] P2 R[910-]'); assert.deepEqual(c.pasos.filter(x => x.tipo === 'pausa').map(x => x.ms), [400]);
+  assert.equal(tipos(c), 'T _ R[0-910] P2 R[1500-]'); assert.deepEqual(c.pasos.filter(x => x.tipo === 'pausa').map(x => x.ms), [400]);
   // la recitación que se reanuda empieza en la palabra y el siguiente grupo NO la vuelve a disparar
   const pasos = construirPlan(ale({ nPalabras: 4, clips: [{ ini: 0, fin: 500 }, { ini: 510, fin: 900 }, { ini: 910, fin: 1400 }, { ini: 1410, fin: 2000 }], significados: ['a', 'b', 'c', 'd'], guardadas: [1, 3] }), g);
-  assert.equal(tipos(pasos), 'T R[0-510] P1 R[510-1410] P3 R[1410-]', 'cada tramo termina donde empieza la siguiente palabra guardada, sin volver a incluirla en una superposición anterior');
+  assert.equal(tipos(pasos), 'T R[0-510] P1 R[900-1410] P3 R[2000-]', 'cada tramo empieza donde terminó la palabra anterior y acaba donde empieza la siguiente guardada: ninguna palabra se repite');
   assert.equal(pasos.pasos.filter(x => x.tipo === 'superpuesto').length, 2);
 });
 test('plan: recitación con palabras guardadas — casos sin intercalar (se recita completa y se avisa)', () => {
@@ -315,18 +315,18 @@ test('plan: recitación con palabras guardadas — casos sin intercalar (se reci
   const noFiable = construirPlan(ale({ guardadas: [1], palabrasFiables: false, clips: null }), g); assert.equal(tipos(noFiable), 'T R'); assert.match(noFiable.avisos[0], /segmentación fiable/);
   assert.equal(tipos(construirPlan(ale({ guardadas: [1] }), { ...g, glosas: false })), 'T R', 'sin glosas no hay significados que superponer');
   assert.equal(tipos(construirPlan(ale({ guardadas: [1], significados: ['a', '', 'c'] }), g)), 'T R', 'palabra guardada sin significado: no se intercala');
-  assert.equal(tipos(construirPlan(ale({ guardadas: [2] }), { ...g, traduccion: false })), 'R[0-910] P2 R[910-]');
-  assert.equal(tipos(construirPlan(ale({ guardadas: [2] }), { ...g, repAleya: 2 })), 'T R[0-910] P2 R[910-] R[0-910] P2 R[910-]', 'repeticiones: se repite todo el recorrido');
+  assert.equal(tipos(construirPlan(ale({ guardadas: [2] }), { ...g, traduccion: false })), 'R[0-910] P2 R[1500-]');
+  assert.equal(tipos(construirPlan(ale({ guardadas: [2] }), { ...g, repAleya: 2 })), 'T R[0-910] P2 R[1500-] R[0-910] P2 R[1500-]', 'repeticiones: se repite todo el recorrido');
 });
 test('plan: palabras guardadas seguidas forman un grupo y las separadas, cada una el suyo', () => {
   const g = { modo: MODOS.GUARDADAS, pausaMs: 0, pausaPalabraMs: 0 };
   const cuatro = o => ale({ nPalabras: 4, clips: [{ ini: 0, fin: 500 }, { ini: 510, fin: 900 }, { ini: 910, fin: 1400 }, { ini: 1410, fin: 2000 }], significados: ['a', 'b', 'c', 'd'], ...o });
-  assert.equal(tipos(construirPlan(cuatro({ guardadas: [1, 2] }), g)), 'T R[0-510] P12 R[510-]');
-  assert.equal(tipos(construirPlan(cuatro({ guardadas: [0, 1, 2] }), g)), 'T P012 R[0-]', 'tres seguidas desde el inicio');
-  assert.equal(tipos(construirPlan(cuatro({ guardadas: [0, 1, 3] }), g)), 'T P01 R[0-1410] P3 R[1410-]');
-  assert.equal(tipos(construirPlan(cuatro({ guardadas: [0, 2] }), g)), 'T P0 R[0-910] P2 R[910-]', 'no contiguas: no se agrupan');
-  assert.equal(tipos(construirPlan(cuatro({ guardadas: [2, 3] }), g)), 'T R[0-910] P23 R[910-]', 'grupo al final');
-  assert.equal(tipos(construirPlan(cuatro({ guardadas: [1, 2], significados: ['a', 'b', '', 'd'] }), g)), 'T R[0-510] P1 R[510-]', 'una guardada sin significado no entra al grupo');
+  assert.equal(tipos(construirPlan(cuatro({ guardadas: [1, 2] }), g)), 'T R[0-510] P12 R[1400-]');
+  assert.equal(tipos(construirPlan(cuatro({ guardadas: [0, 1, 2] }), g)), 'T P012 R[1400-]', 'tres seguidas desde el inicio');
+  assert.equal(tipos(construirPlan(cuatro({ guardadas: [0, 1, 3] }), g)), 'T P01 R[900-1410] P3 R[2000-]');
+  assert.equal(tipos(construirPlan(cuatro({ guardadas: [0, 2] }), g)), 'T P0 R[500-910] P2 R[1400-]', 'no contiguas: no se agrupan');
+  assert.equal(tipos(construirPlan(cuatro({ guardadas: [2, 3] }), g)), 'T R[0-910] P23 R[2000-]', 'grupo al final');
+  assert.equal(tipos(construirPlan(cuatro({ guardadas: [1, 2], significados: ['a', 'b', '', 'd'] }), g)), 'T R[0-510] P1 R[900-]', 'una guardada sin significado no entra al grupo');
 });
 test('motor: recitación con palabras guardadas — la palabra (quedo) y su significado se superponen y la recitación vuelve a la palabra', async () => {
   const e = entorno({ prefs: { modo: MODOS.GUARDADAS, autoavance: false }, datos: () => ale({ guardadas: [2], urlsSignificado: ['g1', 'g2', 'g3'] }) });
@@ -334,10 +334,10 @@ test('motor: recitación con palabras guardadas — la palabra (quedo) y su sign
   await e.motor.reproducir(0); await e.asentar();
   assert.deepEqual(e.armadas, [], 'durante la traducción aún no hay nada que armar (el siguiente paso es un tramo)');
   for (let k = 0; k < 4; k++) { e.terminar(); await e.asentar(); }
-  assert.deepEqual(e.log.filter(x => !x.startsWith('cancelar')), ['traduccion', 'clip:0-910', 'super:910-1500', 'clip:910-null'], 'traducción · recitación hasta la palabra · SUPERPOSICIÓN (un solo paso) · recitación desde la palabra');
+  assert.deepEqual(e.log.filter(x => !x.startsWith('cancelar')), ['traduccion', 'clip:0-910', 'super:910-1500', 'clip:1500-null'], 'traducción · recitación hasta la palabra · SUPERPOSICIÓN (un solo paso) · recitación DESPUÉS de la palabra');
   assert.ok(!e.log.some(x => x.startsWith('significado')), 'el significado ya no es un paso aparte');
   const sp = e.supers[0];
-  assert.deepEqual([sp.desdeMs, sp.hastaMs, sp.volumen, sp.regresarAMs], [910, 1500, 0.35, 910]);
+  assert.deepEqual([sp.desdeMs, sp.hastaMs, sp.volumen, sp.regresarAMs], [910, 1500, 0.35, 1500]);
   assert.deepEqual(sp.voces.map(v => [v.url, v.texto]), [['g3', 'c']], 'su significado, en el mismo paso');
   assert.ok(pre.includes('g3') && !pre.includes('g1'), 'sólo se precarga el significado de la palabra guardada');
   assert.ok(e.armadas.includes('g3'), 'la voz se deja armada antes de la superposición para que arranque a la vez');
@@ -348,7 +348,7 @@ test('motor: la superposición de un grupo lleva sus significados en orden; y no
   const e = entorno({ prefs: { modo: MODOS.GUARDADAS, autoavance: false, traduccion: false, pausaPalabraMs: 80 }, datos: () => ale({ guardadas: [1, 2], urlsSignificado: ['g1', 'g2', 'g3'] }) });
   await e.motor.reproducir(0); await e.asentar();
   for (let k = 0; k < 3; k++) { e.terminar(); await e.asentar(); }
-  assert.deepEqual(e.log.filter(x => !x.startsWith('cancelar')), ['clip:0-510', 'super:510-1500', 'clip:510-null']);
+  assert.deepEqual(e.log.filter(x => !x.startsWith('cancelar')), ['clip:0-510', 'super:510-1500', 'clip:1500-null']);
   assert.deepEqual(e.supers[0].voces.map(v => v.url), ['g2', 'g3']); assert.equal(e.supers[0].huecoMs, 80);
   assert.equal(e.log.filter(x => x.startsWith('arabe') || x.startsWith('traduccion')).length, 0, 'no hay voz árabe sintética ni reproducción aislada');
   e.restaurar();

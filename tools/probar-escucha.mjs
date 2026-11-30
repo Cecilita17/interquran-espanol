@@ -620,11 +620,11 @@ await prueba('la última aleya usada se comparte con el lector en ambos sentidos
   await p.ctx.close();
 });
 
-await prueba('modo «recitación con mis palabras»: la palabra amarilla suena quedo a la vez que su significado y la recitación sigue desde la palabra', async () => {
+await prueba('modo «recitación con mis palabras»: la palabra amarilla suena de fondo a la vez que su significado y la recitación sigue DESPUÉS de ella, sin repetirla', async () => {
   peticiones.tonoGlosa = 0;
   const p = await pagina({ preparar: () => { if (!localStorage.getItem('qwords')) localStorage.setItem('qwords', JSON.stringify({ '1:1:3': { sura: 1, aleya: 1, pos: 3, ar: 'x' }, '1:3:1': { sura: 1, aleya: 3, pos: 1, ar: 'z' } })); } });
   await modo(p, 'recitacion-guardadas'); await ajustes(p, { autoavance: false });
-  assert.deepEqual(await p.evaluate(() => window.__escucha.motor.plan.filter(x => x.tipo !== 'pausa').map(x => x.tipo + (x.significados ?? '') + (x.desdeMs !== undefined ? `[${x.desdeMs}-${x.hastaMs ?? ''}]` : ''))), ['traduccion', 'tramo[0-560]', 'superpuesto2[560-820]', 'tramo[560-]'], 'recitación hasta el INICIO de la palabra 3 (560 ms) · superposición de su fragmento (560–820) · recitación desde 560');
+  assert.deepEqual(await p.evaluate(() => window.__escucha.motor.plan.filter(x => x.tipo !== 'pausa').map(x => x.tipo + (x.significados ?? '') + (x.desdeMs !== undefined ? `[${x.desdeMs}-${x.hastaMs ?? ''}]` : ''))), ['traduccion', 'tramo[0-560]', 'superpuesto2[560-820]', 'tramo[820-]'], 'recitación hasta el INICIO de la palabra 3 (560 ms) · superposición de su fragmento (560–820) · recitación desde su FIN (820), sin repetirla');
   await p.click('#play'); await esperarEstado(p, 'terminado', 30000);
   const m = await muestras(p), f = fases(m);
   assert.ok(f, 'hubo una fase a volumen bajo');
@@ -633,10 +633,11 @@ await prueba('modo «recitación con mis palabras»: la palabra amarilla suena q
   const [a0, a1] = rango(f.previo), [b0, b1] = rango(f.solapa), [c0, c1] = rango(f.despues);
   assert.ok(a0 < 120 && a1 <= 590, `antes: la recitación llega hasta el inicio de la palabra (560 ms): ${a0.toFixed(0)}–${a1.toFixed(0)}`);
   assert.ok(b0 >= 520 && b1 <= 860, `la superposición reproduce la palabra (560–820 ms): ${b0.toFixed(0)}–${b1.toFixed(0)}`);
-  assert.ok(c0 >= 500 && c0 <= 720 && c1 >= 1000, `después: la recitación se reanuda en el INICIO de la palabra y sigue hasta el final: ${c0.toFixed(0)}–${c1.toFixed(0)}`);
+  assert.ok(c0 >= 780 && c0 <= 950 && c1 >= 1000, `después: la recitación se reanuda tras la palabra (820 ms) y sigue hasta el final: ${c0.toFixed(0)}–${c1.toFixed(0)}`);
+  assert.ok(!f.despues.some(x => x.t > 520 && x.t < 770), 'la palabra marcada NO se vuelve a oír a volumen normal (no hay repetición)');
   assert.ok(f.despues.every(x => x.v === 1), 'volumen de la recitación restaurado'); assert.equal(await p.evaluate(() => window.__escucha.controlador.elemento.volume), 1);
   assert.deepEqual([...new Set(f.previo.map(x => x.act))].filter(x => x >= 0).sort(), [0, 1], 'resaltado: palabras 1 y 2 antes'); assert.deepEqual([...new Set(f.solapa.map(x => x.act))], [2], 'resaltado: la palabra 3 durante la superposición');
-  assert.deepEqual([...new Set(f.despues.map(x => x.act))].filter(x => x >= 0).sort(), [2, 3], 'resaltado: 3 y 4 al reanudar');
+  assert.deepEqual([...new Set(f.despues.map(x => x.act))].filter(x => x >= 0).sort(), [3], 'resaltado: sigue con la palabra 4 al reanudar');
   // la palabra no se reproduce como fragmento aislado a volumen normal ni se pide la voz árabe sintética; la traducción de la aleya va primero
   assert.equal(m.filter(x => !x.p && /tts-ar/.test(x.u)).length, 0); assert.ok(m.findIndex(x => !x.p && x.u.includes('/api/tts?')) < m.findIndex(x => !x.p && /001001/.test(x.u)));
   // Aleya sin palabras guardadas (1:2) y aleya sin segmentación fiable (1:3 con Alafasy): se recita completa y se avisa
@@ -669,12 +670,12 @@ await prueba('superposición con la palabra MÁS LARGA que el significado (grupo
   try {
     const p = await pagina({ preparar: () => { if (!localStorage.getItem('qwords')) localStorage.setItem('qwords', JSON.stringify({ '1:1:2': { sura: 1, aleya: 1, pos: 2, ar: 'x' }, '1:1:3': { sura: 1, aleya: 1, pos: 3, ar: 'y' } })); } });
     await modo(p, 'recitacion-guardadas'); await ajustes(p, { autoavance: false, traduccion: false });
-    assert.deepEqual(await p.evaluate(() => window.__escucha.motor.plan.filter(x => x.tipo !== 'pausa').map(x => x.tipo + (x.significados ?? '') + (x.desdeMs !== undefined ? `[${x.desdeMs}-${x.hastaMs ?? ''}]` : ''))), ['tramo[0-290]', 'superpuesto1,2[290-820]', 'tramo[290-]'], 'dos palabras seguidas = una sola superposición');
+    assert.deepEqual(await p.evaluate(() => window.__escucha.motor.plan.filter(x => x.tipo !== 'pausa').map(x => x.tipo + (x.significados ?? '') + (x.desdeMs !== undefined ? `[${x.desdeMs}-${x.hastaMs ?? ''}]` : ''))), ['tramo[0-290]', 'superpuesto1,2[290-820]', 'tramo[820-]'], 'dos palabras seguidas = una sola superposición');
     await p.click('#play'); await esperarEstado(p, 'terminado', 30000);
     const m = await muestras(p), f = fases(m);
     const [b0, b1] = rango(f.solapa), [c0] = rango(f.despues);
     assert.ok(b0 >= 250 && b1 >= 780 && b1 <= 880, `la palabra quedo se reproduce completa (290–820): ${b0.toFixed(0)}–${b1.toFixed(0)}`);
-    assert.ok(c0 >= 250 && c0 <= 420, `y la recitación se reanuda en el inicio del grupo (290 ms): ${c0.toFixed(0)}`);
+    assert.ok(c0 >= 780 && c0 <= 950, `y la recitación sigue tras el grupo (820 ms), sin repetirlo: ${c0.toFixed(0)}`);
     const orden = [...new Set(f.voz.map(x => /w=(\d)/.exec(x.u2)[1]))]; assert.deepEqual(orden, ['2', '3'], 'sus significados suenan uno tras otro, en orden');
     assert.ok(f.despues.every(x => x.v === 1)); assert.deepEqual(p.errores, []); await p.ctx.close();
   } finally { peticiones.tonoGlosa = 0; }
@@ -697,7 +698,11 @@ await prueba('pausar, reanudar y cambiar de aleya durante la superposición (amb
     // cambiar de aleya en plena superposición cancela ambos audios
     await p.evaluate(() => window.__escucha.motor.irA(0)); await p.waitForFunction(() => window.__escucha.motor.aleya === 0 && window.__escucha.motor.estado === 'pausado');
     await p.click('#play'); await enSuperposicion(); await p.click('#siguiente'); await p.waitForFunction(() => window.__escucha.motor.aleya === 1);
-    assert.deepEqual(await p.evaluate(() => [window.__escucha.controlador.elemento.paused, window.__escucha.controlador.elementoVoz.paused, window.__escucha.controlador.elemento.volume]), [true, true, 1], 'saltar de aleya detiene la superposición y restaura el volumen');
+    // Saltar de aleya cancela la superposición: la voz del significado se detiene y el volumen de la recitación queda restaurado (la reproducción sigue en la aleya nueva).
+    await p.waitForFunction(() => window.__escucha.controlador.elementoVoz.paused && window.__escucha.controlador.elemento.volume === 1, null, { timeout: 5000 });
+    assert.equal(await p.evaluate(() => /001002/.test(window.__escucha.controlador.elemento.getAttribute('data-origen') || window.__escucha.controlador.elemento.getAttribute('data-url') || '') || window.__escucha.motor.aleya === 1), true);
+    await p.click('#play'); await esperarEstado(p, 'pausado');
+    assert.deepEqual(await p.evaluate(() => [window.__escucha.controlador.elemento.paused, window.__escucha.controlador.elementoVoz.paused, window.__escucha.controlador.elemento.volume]), [true, true, 1], 'y al pausar queda todo quieto con el volumen restaurado');
     assert.deepEqual(p.errores, []); await p.ctx.close();
   } finally { peticiones.tonoGlosa = 0; }
 });
@@ -746,7 +751,7 @@ await prueba('marcar una palabra en amarillo con la escucha en pausa NO reinicia
   const m = (await muestras(p)).slice(n0), f = fases(m);
   assert.ok(f.previo.length > 0 && rango(f.previo)[0] >= t0 - 80, `la recitación continúa desde donde estaba (${t0.toFixed(0)} ms), no desde el principio: ${rango(f.previo)[0].toFixed(0)}`);
   assert.ok(rango(f.previo)[1] <= 320, 'y llega hasta el inicio del grupo (290 ms)');
-  assert.ok(f.mezcla.length >= 3 && rango(f.despues)[0] >= 250 && rango(f.despues)[0] <= 420, 'luego la superposición del grupo y la recitación desde su inicio');
+  assert.ok(f.mezcla.length >= 3 && rango(f.despues)[0] >= 780 && rango(f.despues)[0] <= 950, 'luego la superposición del grupo y la recitación tras él (820 ms)');
   assert.equal(m.filter(x => !x.p && x.u.includes('/api/tts?')).length, 0, 'no se repite la traducción');
   assert.deepEqual(p.errores, []); await p.ctx.close();
 });

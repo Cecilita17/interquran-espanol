@@ -196,14 +196,14 @@ export function crearControlador({ elemento = new Audio(), sintesis = globalThis
   }
   // ---- Superposición: palabra de la recitación a volumen bajo + su significado a volumen normal, A LA VEZ ----
   // La recitación sigue en el elemento principal `el` (ya cargado y colocado, así reanudarla es inmediato); las voces suenan por un segundo <audio>.
-  // La promesa se resuelve cuando han terminado AMBAS cosas: el principal queda pausado, a volumen 1 y colocado en `regresarAMs` (inicio de la palabra),
+  // La promesa se resuelve cuando han terminado AMBAS cosas: el principal queda pausado, a volumen 1 y colocado en `regresarAMs` (por defecto, el fin de la palabra: ya está ahí, sin buscar),
   // de modo que el siguiente reproducirClip() continúe la recitación desde ahí sin recargar ni buscar.
   const elVoz = new Audio(); elVoz.preload = 'auto';
   function armarVoz(url) {            // deja cargada la primera voz para que arranque a la vez que la palabra
     if (!url || elVoz.getAttribute('data-url') === url) return;
     elVoz.setAttribute('data-url', url); elVoz.src = cache.get(url)?.blob || url; try { elVoz.load(); } catch (e) {}
   }
-  function superponer({ url, urlsAlt = [], desdeMs, hastaMs, volumen = 0.35, voces = [], huecoMs = 0, velocidad: v, alTiempo = null, regresarAMs = desdeMs }) {
+  function superponer({ url, urlsAlt = [], desdeMs, hastaMs, volumen = 0.35, voces = [], huecoMs = 0, velocidad: v, alTiempo = null, regresarAMs = hastaMs }) {
     cancelar();
     el.removeAttribute('data-origen');
     if (v) velocidad = v;
@@ -214,7 +214,7 @@ export function crearControlador({ elemento = new Audio(), sintesis = globalThis
       const comprobar = () => { if (!op.hecho && op.clipListo && op.regresoListo && op.vocesListas) terminar(op, 'ok'); };
 
       // A) la palabra de la recitación, a volumen bajo, hasta su fin real
-      const reposicionar = () => {      // deja la recitación lista en el inicio de la palabra mientras la voz sigue sonando
+      const reposicionar = () => {      // deja la recitación lista donde debe seguir (si ya está ahí, no hay búsqueda) mientras la voz sigue sonando
         const seg = regresarAMs / 1000;
         if (Math.abs(el.currentTime - seg) < 0.02) { op.regresoListo = true; return comprobar(); }
         const alt = () => { el.removeEventListener('seeked', alt); op.regresoListo = true; comprobar(); };

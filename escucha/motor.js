@@ -38,8 +38,8 @@ export const PREFS_MOTOR = {
 
 // Modo «recitación con palabras guardadas»: la recitación auténtica avanza con normalidad hasta el INICIO de la palabra guardada; ahí la
 // palabra (o el grupo de palabras guardadas seguidas) suena SUPERPUESTA a volumen bajo mientras se dice su significado en español a volumen
-// normal; cuando ambos terminan, la recitación se reanuda desde el inicio de esa misma palabra y sigue de forma continua (sin fragmento aislado
-// extra ni pausas). Ej. (1:5, guardadas «na'budu» y «wa·iyyaka»): «iyyaka» · [«na'budu wa·iyyaka» quedo + «adoramos… y solo a Ti»] · «na'budu wa·iyyaka nasta'inu».
+// normal; cuando ambos terminan, la recitación sigue con lo que viene DESPUÉS de la palabra (la palabra no se repite a volumen normal) y continúa sin
+// pausas. Ej. (1:5, guardadas «na'budu» y «wa·iyyaka»): «iyyaka» · [«na'budu wa·iyyaka» quedo + «adoramos… y solo a Ti»] · «nasta'inu».
 // Devuelve una función (rep, de) que produce los pasos de UNA pasada; o null si no se puede intercalar
 // (sin palabras guardadas con significado o sin segmentación fiable) y entonces se recita la aleya completa.
 function tramosConGuardadas(aleya, p, avisos) {
@@ -59,7 +59,7 @@ function tramosConGuardadas(aleya, p, avisos) {
       // La recitación llega SIN incluir la palabra guardada (si no hay recitación previa apreciable, se omite el tramo).
       if (ini - desde >= 120) pasos.push({ tipo: 'tramo', desdeMs: desde, hastaMs: ini, rep, de, primero: !pasos.length && rep === 1 });
       pasos.push({ tipo: 'superpuesto', desdeMs: ini, hastaMs: fin, significados: [...g], volumen: VOLUMEN_PALABRA_SUPERPUESTA });
-      desde = ini; // la recitación se reanuda en el INICIO de la palabra (o del grupo) y continúa
+      desde = fin; // la recitación continúa DESPUÉS de la palabra (o del grupo): no se repite; el audio principal ya está colocado ahí
     }
     pasos.push({ tipo: 'tramo', desdeMs: desde, hastaMs: null, rep, de, primero: !pasos.some(x => x.tipo === 'tramo') && rep === 1 });
     return pasos;
@@ -206,7 +206,7 @@ export function crearMotor({ controlador, obtenerAleya, total, alEvento = () => 
         return controlador.superponer({
           url: d.urlAudio, urlsAlt: d.urlsAlt, desdeMs: paso.desdeMs, hastaMs: paso.hastaMs, volumen: paso.volumen ?? VOLUMEN_PALABRA_SUPERPUESTA,
           voces: paso.significados.map(i => ({ url: d.urlsSignificado?.[i] || null, texto: d.significados[i], lang: 'es-ES', velocidad: m.prefs.velocidadPalabras })),
-          huecoMs: m.prefs.pausaPalabraMs, velocidad: m.prefs.velocidad, alTiempo: rangos ? alTiempo : null, regresarAMs: paso.desdeMs
+          huecoMs: m.prefs.pausaPalabraMs, velocidad: m.prefs.velocidad, alTiempo: rangos ? alTiempo : null, regresarAMs: paso.hastaMs
         });
       }
       case 'recitacion': case 'tramo': {
