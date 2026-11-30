@@ -2,7 +2,7 @@
 // recitador y voz neuronal de la traducción) más voz del dispositivo para el significado de cada
 // palabra. Un único elemento principal garantiza que nada se solape y mantiene viva la sesión multimedia
 // en segundo plano. Única excepción: `superponer`, que a propósito hace sonar a la vez la palabra de la
-// recitación (volumen bajo, en el principal) y su significado (en un segundo <audio>, volumen normal). Cada operación devuelve una promesa que se resuelve con
+// recitación (volumen normal, en el principal) y su significado (en un segundo <audio>, de fondo a volumen bajo). Cada operación devuelve una promesa que se resuelve con
 // 'ok' | 'cancelado' | 'error' | 'bloqueado' (autoplay denegado) | 'omitido'.
 
 // 0,1 s de silencio (WAV mono 8 kHz) para desbloquear el audio dentro de un gesto.
@@ -194,7 +194,7 @@ export function crearControlador({ elemento = new Audio(), sintesis = globalThis
     }
     while (cache.size > 60) { const k = cache.keys().next().value, e = cache.get(k); if (e?.blob && el.src !== e.blob) URL.revokeObjectURL(e.blob); cache.delete(k); }
   }
-  // ---- Superposición: palabra de la recitación a volumen bajo + su significado a volumen normal, A LA VEZ ----
+  // ---- Superposición: palabra de la recitación a volumen normal + su significado de fondo (volumen bajo), A LA VEZ ----
   // La recitación sigue en el elemento principal `el` (ya cargado y colocado, así reanudarla es inmediato); las voces suenan por un segundo <audio>.
   // La promesa se resuelve cuando han terminado AMBAS cosas: el principal queda pausado, a volumen 1 y colocado en `regresarAMs` (por defecto, el fin de la palabra: ya está ahí, sin buscar),
   // de modo que el siguiente reproducirClip() continúe la recitación desde ahí sin recargar ni buscar.
@@ -203,17 +203,18 @@ export function crearControlador({ elemento = new Audio(), sintesis = globalThis
     if (!url || elVoz.getAttribute('data-url') === url) return;
     elVoz.setAttribute('data-url', url); elVoz.src = cache.get(url)?.blob || url; try { elVoz.load(); } catch (e) {}
   }
-  function superponer({ url, urlsAlt = [], desdeMs, hastaMs, volumen = 0.35, voces = [], huecoMs = 0, velocidad: v, alTiempo = null, regresarAMs = hastaMs }) {
+  function superponer({ url, urlsAlt = [], desdeMs, hastaMs, volumen = 1, volumenVoz = 0.35, voces = [], huecoMs = 0, velocidad: v, alTiempo = null, regresarAMs = hastaMs }) {
     cancelar();
     el.removeAttribute('data-origen');
     if (v) velocidad = v;
     return new Promise(resolver => {
+      el.setAttribute('data-superpuesto', '1');   // marca (también útil para depurar) mientras dura la superposición
       const op = { resolver, tipo: 'superpuesto', hecho: false, pausado: false, temporizador: null, tVoz: null, raf: 0, clipListo: false, vocesListas: false, regresoListo: false, voz: null, habla: null };
       actual = op;
       const urls = [url, ...urlsAlt].filter(Boolean), fin = hastaMs / 1000;
       const comprobar = () => { if (!op.hecho && op.clipListo && op.regresoListo && op.vocesListas) terminar(op, 'ok'); };
 
-      // A) la palabra de la recitación, a volumen bajo, hasta su fin real
+      // A) la palabra de la recitación, a volumen normal, hasta su fin real
       const reposicionar = () => {      // deja la recitación lista donde debe seguir (si ya está ahí, no hay búsqueda) mientras la voz sigue sonando
         const seg = regresarAMs / 1000;
         if (Math.abs(el.currentTime - seg) < 0.02) { op.regresoListo = true; return comprobar(); }
@@ -236,7 +237,7 @@ export function crearControlador({ elemento = new Audio(), sintesis = globalThis
         if (op.hecho) return listo();
         const hablaLocal = () => {
           if (!sintesis || typeof SpeechSynthesisUtterance === 'undefined' || !voz.texto) return listo();
-          const u = new SpeechSynthesisUtterance(String(voz.texto).replace(/[—–]/g, ' ')); u.lang = voz.lang || lang; u.rate = Math.min(2, Math.max(.5, .95 * (voz.velocidad || 1)));
+          const u = new SpeechSynthesisUtterance(String(voz.texto).replace(/[—–]/g, ' ')); u.lang = voz.lang || lang; u.rate = Math.min(2, Math.max(.5, .95 * (voz.velocidad || 1))); u.volume = volumenVoz;
           const vs = sintesis.getVoices?.() || [], f = vs.find(x => x.lang?.toLowerCase().startsWith(u.lang.toLowerCase())) || vs.find(x => x.lang?.toLowerCase().startsWith(u.lang.slice(0, 2).toLowerCase())); if (f) u.voice = f;
           const h = op.habla = { u, empezo: false, tim: null };
           const fin2 = () => { ms.clear(h.tim); ms.clear(h.tope); if (op.habla === h) op.habla = null; listo(); };
@@ -258,7 +259,7 @@ export function crearControlador({ elemento = new Audio(), sintesis = globalThis
         v2.arrancar = () => { vigilaVoz(); };
         elVoz.addEventListener('ended', alFinal); elVoz.addEventListener('error', alError);
         if (elVoz.getAttribute('data-url') !== voz.url) { elVoz.setAttribute('data-url', voz.url); elVoz.src = pre?.blob || voz.url; }
-        elVoz.defaultPlaybackRate = elVoz.playbackRate = voz.velocidad || 1; try { elVoz.volume = 1; } catch (e) {}
+        elVoz.defaultPlaybackRate = elVoz.playbackRate = voz.velocidad || 1; try { elVoz.volume = volumenVoz; } catch (e) {}   // significado de fondo
         if (rec) { try { elVoz.currentTime = rec.ini; } catch (e) {} }
         elVoz.play().then(() => { if (!v2.hecho) v2.arrancar(); }).catch(e => { if (v2.hecho) return; if (e?.name === 'NotAllowedError') { acabar('error'); return; } if (e?.name === 'AbortError' && op.pausado) return; acabar('error'); });
       });
@@ -285,10 +286,11 @@ export function crearControlador({ elemento = new Audio(), sintesis = globalThis
         if (op.habla) { try { sintesis.speak(op.habla.u); } catch (e) {} }
       };
       op.limpiar = () => {
+        el.removeAttribute('data-superpuesto');
         try { el.volume = 1; } catch (e) {}
         ms.clear(op.temporizador); ms.clear(op.tVoz); ms.clear(op.tEspera); if (op.raf && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(op.raf);
         if (op.alSeek) el.removeEventListener('seeked', op.alSeek);
-        try { elVoz.pause(); } catch (e) {}
+        try { elVoz.pause(); elVoz.volume = 1; } catch (e) {}
         if (op.habla) { ms.clear(op.habla.tim); ms.clear(op.habla.tope); op.habla.u.onend = op.habla.u.onerror = op.habla.u.onstart = null; try { sintesis.cancel(); } catch (e) {} op.habla = null; }
       };
 
@@ -301,7 +303,7 @@ export function crearControlador({ elemento = new Audio(), sintesis = globalThis
           el.playbackRate = velocidad; el.defaultPlaybackRate = velocidad; try { el.volume = volumen; } catch (e) {}
           await posicionar(desdeMs / 1000); if (op.hecho) return;
           const arrancar = async () => {
-            const inicio = el.play();                                     // la palabra (volumen bajo) y la voz arrancan en el mismo instante
+            const inicio = el.play();                                     // la palabra (recitación) y la voz de fondo arrancan en el mismo instante
             decir();
             await inicio; if (op.hecho) return;
             arrancarVigilancia();

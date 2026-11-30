@@ -16,8 +16,10 @@ export const MODOS = {
 };
 // Fundido de salida (ms) al cortar la recitación en mitad del audio (palabras sueltas y tramos): evita que se oiga el inicio de la palabra siguiente.
 const FUNDIDO_CORTE_MS = 70;
-// Volumen (0-1) de la palabra de la recitación cuando suena SUPERPUESTA a su significado en español.
-export const VOLUMEN_PALABRA_SUPERPUESTA = 0.35;
+// Volúmenes (0-1) cuando la palabra de la recitación suena SUPERPUESTA a su significado en español: la recitación a volumen normal y el
+// significado de fondo.
+export const VOLUMEN_PALABRA_SUPERPUESTA = 1;
+export const VOLUMEN_SIGNIFICADO_SUPERPUESTO = 0.35;
 export const ESTADOS = ['inactivo', 'cargando', 'reproduciendo', 'pausado', 'terminado', 'error'];
 
 export const PREFS_MOTOR = {
@@ -37,8 +39,8 @@ export const PREFS_MOTOR = {
 };
 
 // Modo «recitación con palabras guardadas»: la recitación auténtica avanza con normalidad hasta el INICIO de la palabra guardada; ahí la
-// palabra (o el grupo de palabras guardadas seguidas) suena SUPERPUESTA a volumen bajo mientras se dice su significado en español a volumen
-// normal; cuando ambos terminan, la recitación sigue con lo que viene DESPUÉS de la palabra (la palabra no se repite a volumen normal) y continúa sin
+// palabra (o el grupo de palabras guardadas seguidas) suena a volumen normal (es la recitación) mientras se dice, de fondo y a volumen bajo (35 %),
+// su significado en español; cuando ambos terminan, la recitación sigue con lo que viene DESPUÉS de la palabra (la palabra no se repite a volumen normal) y continúa sin
 // pausas. Ej. (1:5, guardadas «na'budu» y «wa·iyyaka»): «iyyaka» · [«na'budu wa·iyyaka» quedo + «adoramos… y solo a Ti»] · «nasta'inu».
 // Devuelve una función (rep, de) que produce los pasos de UNA pasada; o null si no se puede intercalar
 // (sin palabras guardadas con significado o sin segmentación fiable) y entonces se recita la aleya completa.
@@ -58,7 +60,7 @@ function tramosConGuardadas(aleya, p, avisos) {
       const ini = aleya.clips[g[0]].ini, fin = aleya.clips[g.at(-1)].fin;
       // La recitación llega SIN incluir la palabra guardada (si no hay recitación previa apreciable, se omite el tramo).
       if (ini - desde >= 120) pasos.push({ tipo: 'tramo', desdeMs: desde, hastaMs: ini, rep, de, primero: !pasos.length && rep === 1 });
-      pasos.push({ tipo: 'superpuesto', desdeMs: ini, hastaMs: fin, significados: [...g], volumen: VOLUMEN_PALABRA_SUPERPUESTA });
+      pasos.push({ tipo: 'superpuesto', desdeMs: ini, hastaMs: fin, significados: [...g], volumenPalabra: VOLUMEN_PALABRA_SUPERPUESTA, volumenVoz: VOLUMEN_SIGNIFICADO_SUPERPUESTO });
       desde = fin; // la recitación continúa DESPUÉS de la palabra (o del grupo): no se repite; el audio principal ya está colocado ahí
     }
     pasos.push({ tipo: 'tramo', desdeMs: desde, hastaMs: null, rep, de, primero: !pasos.some(x => x.tipo === 'tramo') && rep === 1 });
@@ -201,10 +203,10 @@ export function crearMotor({ controlador, obtenerAleya, total, alEvento = () => 
           if (k !== ultima) { ultima = k; emitir({ tipo: 'palabra', palabra: a }); }
         };
         { const primero = paso.significados[0]; ultima = primero + ':' + (primero + 1); emitir({ tipo: 'palabra', palabra: { desde: primero, hasta: primero + 1 } }); }   // resalta ya la palabra guardada (no la anterior)
-        // La palabra de la recitación (volumen bajo) y su significado (volumen normal) suenan A LA VEZ; al terminar ambos, la recitación queda lista para
+        // La palabra de la recitación (volumen normal) y su significado (de fondo, volumen bajo) suenan A LA VEZ; al terminar ambos, la recitación queda lista para
         // reanudarse en el inicio de la palabra (el siguiente tramo).
         return controlador.superponer({
-          url: d.urlAudio, urlsAlt: d.urlsAlt, desdeMs: paso.desdeMs, hastaMs: paso.hastaMs, volumen: paso.volumen ?? VOLUMEN_PALABRA_SUPERPUESTA,
+          url: d.urlAudio, urlsAlt: d.urlsAlt, desdeMs: paso.desdeMs, hastaMs: paso.hastaMs, volumen: paso.volumenPalabra ?? VOLUMEN_PALABRA_SUPERPUESTA, volumenVoz: paso.volumenVoz ?? VOLUMEN_SIGNIFICADO_SUPERPUESTO,
           voces: paso.significados.map(i => ({ url: d.urlsSignificado?.[i] || null, texto: d.significados[i], lang: 'es-ES', velocidad: m.prefs.velocidadPalabras })),
           huecoMs: m.prefs.pausaPalabraMs, velocidad: m.prefs.velocidad, alTiempo: rangos ? alTiempo : null, regresarAMs: paso.hastaMs
         });

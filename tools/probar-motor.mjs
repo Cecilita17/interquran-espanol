@@ -300,7 +300,7 @@ test('plan: recitación con palabras guardadas → recitación hasta el INICIO d
   assert.equal(tipos(construirPlan(ale({ guardadas: [2, 0] }), g)), 'T P0 R[500-910] P2 R[1500-]', 'una palabra guardada al inicio: se omite el tramo previo vacío y la recitación sigue tras la palabra');
   assert.equal(tipos(construirPlan(ale({ guardadas: [1, 1, 9, -2] }), g)), 'T R[0-510] P1 R[900-]');
   const p = construirPlan(ale({ guardadas: [2] }), g).pasos.find(x => x.tipo === 'superpuesto');
-  assert.deepEqual([p.desdeMs, p.hastaMs, p.volumen], [910, 1500, 0.35], 'la palabra suena de 910 a 1500 ms al 35 % de volumen');
+  assert.deepEqual([p.desdeMs, p.hastaMs, p.volumenPalabra, p.volumenVoz], [910, 1500, 1, 0.35], 'la palabra suena de 910 a 1500 ms a volumen normal y su significado de fondo al 35 %');
   // sin pausas adicionales: sólo la de bloque tras la traducción
   const c = construirPlan(ale({ guardadas: [2] }), { ...g, pausaMs: 400, pausaPalabraMs: 120 });
   assert.equal(tipos(c), 'T _ R[0-910] P2 R[1500-]'); assert.deepEqual(c.pasos.filter(x => x.tipo === 'pausa').map(x => x.ms), [400]);
@@ -337,7 +337,7 @@ test('motor: recitación con palabras guardadas — la palabra (quedo) y su sign
   assert.deepEqual(e.log.filter(x => !x.startsWith('cancelar')), ['traduccion', 'clip:0-910', 'super:910-1500', 'clip:1500-null'], 'traducción · recitación hasta la palabra · SUPERPOSICIÓN (un solo paso) · recitación DESPUÉS de la palabra');
   assert.ok(!e.log.some(x => x.startsWith('significado')), 'el significado ya no es un paso aparte');
   const sp = e.supers[0];
-  assert.deepEqual([sp.desdeMs, sp.hastaMs, sp.volumen, sp.regresarAMs], [910, 1500, 0.35, 1500]);
+  assert.deepEqual([sp.desdeMs, sp.hastaMs, sp.volumen, sp.volumenVoz, sp.regresarAMs], [910, 1500, 1, 0.35, 1500]);
   assert.deepEqual(sp.voces.map(v => [v.url, v.texto]), [['g3', 'c']], 'su significado, en el mismo paso');
   assert.ok(pre.includes('g3') && !pre.includes('g1'), 'sólo se precarga el significado de la palabra guardada');
   assert.ok(e.armadas.includes('g3'), 'la voz se deja armada antes de la superposición para que arranque a la vez');

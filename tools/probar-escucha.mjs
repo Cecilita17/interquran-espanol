@@ -106,7 +106,7 @@ const INIT = () => {
 };
 const MUESTREO = () => {
   window.__m = []; window.__pl = []; const a = window.__escucha.controlador.elemento, b = window.__escucha.controlador.elementoVoz; a.addEventListener('playing', () => window.__pl.push({ t: a.currentTime * 1000, u: a.getAttribute('data-url') || '' }));
-  setInterval(() => { const act = [...document.querySelectorAll('.pal')].findIndex(e => e.classList.contains('activa')); window.__m.push({ t: a.currentTime * 1000, r: a.playbackRate, v: a.volume, p: a.paused, p2: b.paused, v2: b.volume, u2: b.getAttribute('data-url') || '', u: a.getAttribute('data-origen') || a.getAttribute('data-url') || '', act, n: document.querySelectorAll('.pal.activa').length, st: window.__escucha.motor.estado, at: performance.now() }); }, 20);
+  setInterval(() => { const act = [...document.querySelectorAll('.pal')].findIndex(e => e.classList.contains('activa')); window.__m.push({ t: a.currentTime * 1000, r: a.playbackRate, v: a.volume, p: a.paused, s: a.hasAttribute('data-superpuesto'), p2: b.paused, v2: b.volume, u2: b.getAttribute('data-url') || '', u: a.getAttribute('data-origen') || a.getAttribute('data-url') || '', act, n: document.querySelectorAll('.pal.activa').length, st: window.__escucha.motor.estado, at: performance.now() }); }, 20);
 };
 
 let servidor;
@@ -122,13 +122,12 @@ function servir() {
 }
 
 
-// Divide el muestreo de una aleya en: tramo previo (recitación normal) · superposición (palabra a volumen bajo + voz) · recitación que continúa.
+// Divide el muestreo de una aleya en: tramo previo (recitación normal) · superposición (palabra a volumen normal + significado de fondo) · recitación que continúa.
+// La superposición se delimita con la marca `data-superpuesto` que el reproductor principal lleva mientras dura.
 function fases(m) {
-  const sonando = m.filter(x => !x.p && /001001/.test(x.u)), meseta = x => Math.abs(x.v - 0.35) < 0.005;   // la superposición es una meseta EXACTA de volumen (35 %); el fundido de salida del tramo anterior cruza ese valor un instante pero nunca se queda fijo
-  let mejor = null, ini = -1;
-  for (let i = 0; i <= sonando.length; i++) { const dentro = i < sonando.length && meseta(sonando[i]); if (dentro && ini < 0) ini = i; if (!dentro && ini >= 0) { if (!mejor || i - ini > mejor[1] - mejor[0]) mejor = [ini, i - 1]; ini = -1; } }
-  if (!mejor) return null;
-  const [i0, i1] = mejor;
+  const sonando = m.filter(x => !x.p && /001001/.test(x.u)), sup = sonando.filter(x => x.s);
+  if (!sup.length) return null;
+  const i0 = sonando.indexOf(sup[0]), i1 = sonando.lastIndexOf(sup.at(-1));
   const previo = sonando.slice(0, i0).filter(x => x.v === 1), solapa = sonando.slice(i0, i1 + 1), despues = sonando.slice(i1 + 1).filter(x => x.v === 1);
   const voz = m.filter(x => !x.p2 && /tts-glosa/.test(x.u2));
   return { previo, solapa, despues, voz, mezcla: solapa.filter(x => !x.p2 && /tts-glosa/.test(x.u2)) };
@@ -620,16 +619,16 @@ await prueba('la última aleya usada se comparte con el lector en ambos sentidos
   await p.ctx.close();
 });
 
-await prueba('modo «recitación con mis palabras»: la palabra amarilla suena de fondo a la vez que su significado y la recitación sigue DESPUÉS de ella, sin repetirla', async () => {
+await prueba('modo «recitación con mis palabras»: la palabra amarilla suena a volumen normal con su significado de fondo (35 %) y la recitación sigue DESPUÉS de ella, sin repetirla', async () => {
   peticiones.tonoGlosa = 0;
   const p = await pagina({ preparar: () => { if (!localStorage.getItem('qwords')) localStorage.setItem('qwords', JSON.stringify({ '1:1:3': { sura: 1, aleya: 1, pos: 3, ar: 'x' }, '1:3:1': { sura: 1, aleya: 3, pos: 1, ar: 'z' } })); } });
   await modo(p, 'recitacion-guardadas'); await ajustes(p, { autoavance: false });
   assert.deepEqual(await p.evaluate(() => window.__escucha.motor.plan.filter(x => x.tipo !== 'pausa').map(x => x.tipo + (x.significados ?? '') + (x.desdeMs !== undefined ? `[${x.desdeMs}-${x.hastaMs ?? ''}]` : ''))), ['traduccion', 'tramo[0-560]', 'superpuesto2[560-820]', 'tramo[820-]'], 'recitación hasta el INICIO de la palabra 3 (560 ms) · superposición de su fragmento (560–820) · recitación desde su FIN (820), sin repetirla');
   await p.click('#play'); await esperarEstado(p, 'terminado', 30000);
   const m = await muestras(p), f = fases(m);
-  assert.ok(f, 'hubo una fase a volumen bajo');
-  assert.ok(f.mezcla.length >= 3, `la palabra (volumen bajo) y su significado suenan A LA VEZ: ${f.mezcla.length} muestras simultáneas`);
-  assert.ok(f.mezcla.every(x => x.v > 0.3 && x.v < 0.4), 'la palabra suena al ~35 % de volumen'); assert.ok(f.mezcla.every(x => x.v2 === 1), 'el significado, a volumen normal');
+  assert.ok(f, 'hubo una fase de superposición');
+  assert.ok(f.mezcla.length >= 3, `la palabra (recitación) y su significado suenan A LA VEZ: ${f.mezcla.length} muestras simultáneas`);
+  assert.ok(f.mezcla.every(x => x.v === 1), 'la palabra de la recitación suena a volumen NORMAL'); assert.ok(f.mezcla.every(x => x.v2 > 0.3 && x.v2 < 0.4), 'el significado suena de fondo, al ~35 % de volumen');
   const [a0, a1] = rango(f.previo), [b0, b1] = rango(f.solapa), [c0, c1] = rango(f.despues);
   assert.ok(a0 < 120 && a1 <= 590, `antes: la recitación llega hasta el inicio de la palabra (560 ms): ${a0.toFixed(0)}–${a1.toFixed(0)}`);
   assert.ok(b0 >= 520 && b1 <= 860, `la superposición reproduce la palabra (560–820 ms): ${b0.toFixed(0)}–${b1.toFixed(0)}`);
@@ -660,7 +659,7 @@ await prueba('superposición con un significado MÁS LARGO que la palabra: la re
     assert.ok(ini >= fin - 40, `la recitación reanuda sólo cuando la voz ya terminó (voz hasta ${fin.toFixed(0)}, recitación desde ${ini.toFixed(0)})`);
     if (process.env.ESC_DIAG) console.log('    hueco voz→recitación: ' + (ini - fin).toFixed(0) + ' ms');
     assert.ok(ini - fin < 250, `y lo hace enseguida, sin silencio añadido (${(ini - fin).toFixed(0)} ms de hueco)`);
-    assert.ok(f.solapa.length > 0 && Math.max(...f.solapa.map(x => x.at)) < ini, 'la palabra (quedo) terminó antes que la voz y no se repite');
+    assert.ok(f.solapa.length > 0 && Math.max(...f.solapa.map(x => x.at)) < ini, 'la palabra terminó antes que la voz y no se repite');
     assert.deepEqual(p.errores, []); await p.ctx.close();
   } finally { peticiones.tonoGlosa = 0; }
 });
@@ -674,7 +673,7 @@ await prueba('superposición con la palabra MÁS LARGA que el significado (grupo
     await p.click('#play'); await esperarEstado(p, 'terminado', 30000);
     const m = await muestras(p), f = fases(m);
     const [b0, b1] = rango(f.solapa), [c0] = rango(f.despues);
-    assert.ok(b0 >= 250 && b1 >= 780 && b1 <= 880, `la palabra quedo se reproduce completa (290–820): ${b0.toFixed(0)}–${b1.toFixed(0)}`);
+    assert.ok(b0 >= 250 && b1 >= 780 && b1 <= 880, `la palabra se reproduce completa (290–820): ${b0.toFixed(0)}–${b1.toFixed(0)}`);
     assert.ok(c0 >= 780 && c0 <= 950, `y la recitación sigue tras el grupo (820 ms), sin repetirlo: ${c0.toFixed(0)}`);
     const orden = [...new Set(f.voz.map(x => /w=(\d)/.exec(x.u2)[1]))]; assert.deepEqual(orden, ['2', '3'], 'sus significados suenan uno tras otro, en orden');
     assert.ok(f.despues.every(x => x.v === 1)); assert.deepEqual(p.errores, []); await p.ctx.close();
@@ -686,7 +685,7 @@ await prueba('pausar, reanudar y cambiar de aleya durante la superposición (amb
   try {
     const p = await pagina({ preparar: () => { if (!localStorage.getItem('qwords')) localStorage.setItem('qwords', JSON.stringify({ '1:1:3': { sura: 1, aleya: 1, pos: 3, ar: 'x' } })); } });
     await modo(p, 'recitacion-guardadas'); await ajustes(p, { autoavance: false, traduccion: false });
-    const enSuperposicion = () => p.waitForFunction(() => { const a = window.__escucha.controlador.elemento, b = window.__escucha.controlador.elementoVoz; return a.volume > 0.3 && a.volume < 0.4 && !a.paused && !b.paused && /tts-glosa/.test(b.getAttribute('data-url') || ''); }, null, { timeout: 15000 });
+    const enSuperposicion = () => p.waitForFunction(() => { const a = window.__escucha.controlador.elemento, b = window.__escucha.controlador.elementoVoz; return a.hasAttribute('data-superpuesto') && !a.paused && !b.paused && /tts-glosa/.test(b.getAttribute('data-url') || ''); }, null, { timeout: 15000 });
     await p.click('#play'); await enSuperposicion();
     await p.click('#play'); await esperarEstado(p, 'pausado');
     assert.deepEqual(await p.evaluate(() => [window.__escucha.controlador.elemento.paused, window.__escucha.controlador.elementoVoz.paused]), [true, true], 'pausar detiene los dos audios');
