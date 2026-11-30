@@ -19,7 +19,7 @@ const FUNDIDO_CORTE_MS = 70;
 // Volúmenes (0-1) cuando la palabra de la recitación suena SUPERPUESTA a su significado en español: la recitación a volumen normal y el
 // significado de fondo.
 export const VOLUMEN_PALABRA_SUPERPUESTA = 1;
-export const VOLUMEN_SIGNIFICADO_SUPERPUESTO = 0.45;
+export const VOLUMEN_SIGNIFICADO_SUPERPUESTO = 0.5;
 export const ESTADOS = ['inactivo', 'cargando', 'reproduciendo', 'pausado', 'terminado', 'error'];
 
 export const PREFS_MOTOR = {
@@ -39,7 +39,7 @@ export const PREFS_MOTOR = {
 };
 
 // Modo «recitación con palabras guardadas»: la recitación auténtica avanza con normalidad hasta el INICIO de la palabra guardada; ahí la
-// palabra (o el grupo de palabras guardadas seguidas) suena a volumen normal (es la recitación) mientras se dice, de fondo y a volumen bajo (45 %),
+// palabra (o el grupo de palabras guardadas seguidas) suena a volumen normal (es la recitación) mientras se dice, de fondo y a volumen bajo (50 %),
 // su significado en español; cuando ambos terminan, la recitación sigue con lo que viene DESPUÉS de la palabra (la palabra no se repite a volumen normal) y continúa sin
 // pausas. Ej. (1:5, guardadas «na'budu» y «wa·iyyaka»): «iyyaka» · [«na'budu wa·iyyaka» quedo + «adoramos… y solo a Ti»] · «nasta'inu».
 // Devuelve una función (rep, de) que produce los pasos de UNA pasada; o null si no se puede intercalar

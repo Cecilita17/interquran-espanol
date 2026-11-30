@@ -208,7 +208,7 @@ export function crearControlador({ elemento = new Audio(), sintesis = globalThis
     const rec = cache.get(url)?.recorte;
     if (rec) { const fijar = () => { try { if (Math.abs(elVoz.currentTime - rec.ini) > 0.02) elVoz.currentTime = rec.ini; } catch (e) {} }; if (elVoz.readyState >= 1) fijar(); else elVoz.addEventListener('loadedmetadata', fijar, { once: true }); }
   }
-  function superponer({ url, urlsAlt = [], desdeMs, hastaMs, volumen = 1, volumenVoz = 0.45, voces = [], huecoMs = 0, velocidad: v, alTiempo = null, regresarAMs = hastaMs }) {
+  function superponer({ url, urlsAlt = [], desdeMs, hastaMs, volumen = 1, volumenVoz = 0.5, voces = [], huecoMs = 0, velocidad: v, alTiempo = null, regresarAMs = hastaMs }) {
     pararCola(); detener();
     el.removeAttribute('data-origen');
     if (v) velocidad = v;

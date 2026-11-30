@@ -619,7 +619,7 @@ await prueba('la última aleya usada se comparte con el lector en ambos sentidos
   await p.ctx.close();
 });
 
-await prueba('modo «recitación con mis palabras»: la palabra amarilla suena a volumen normal con su significado de fondo (45 %) y la recitación sigue DESPUÉS de ella, sin repetirla', async () => {
+await prueba('modo «recitación con mis palabras»: la palabra amarilla suena a volumen normal con su significado de fondo (50 %) y la recitación sigue DESPUÉS de ella, sin repetirla', async () => {
   peticiones.tonoGlosa = 0;
   const p = await pagina({ preparar: () => { if (!localStorage.getItem('qwords')) localStorage.setItem('qwords', JSON.stringify({ '1:1:3': { sura: 1, aleya: 1, pos: 3, ar: 'x' }, '1:3:1': { sura: 1, aleya: 3, pos: 1, ar: 'z' } })); } });
   await modo(p, 'recitacion-guardadas'); await ajustes(p, { autoavance: false });
@@ -628,7 +628,7 @@ await prueba('modo «recitación con mis palabras»: la palabra amarilla suena a
   const m = await muestras(p), f = fases(m);
   assert.ok(f, 'hubo una fase de superposición');
   assert.ok(f.mezcla.length >= 3, `la palabra (recitación) y su significado suenan A LA VEZ: ${f.mezcla.length} muestras simultáneas`);
-  assert.ok(f.mezcla.every(x => x.v === 1), 'la palabra de la recitación suena a volumen NORMAL'); assert.ok(f.mezcla.every(x => x.v2 > 0.4 && x.v2 < 0.5), 'el significado suena de fondo, al ~45 % de volumen');
+  assert.ok(f.mezcla.every(x => x.v === 1), 'la palabra de la recitación suena a volumen NORMAL'); assert.ok(f.mezcla.every(x => x.v2 > 0.45 && x.v2 < 0.55), 'el significado suena de fondo, al ~50 % de volumen');
   const [a0, a1] = rango(f.previo), [b0, b1] = rango(f.solapa), [c0, c1] = rango(f.despues);
   assert.ok(a0 < 120 && a1 <= 590, `antes: la recitación llega hasta el inicio de la palabra (560 ms): ${a0.toFixed(0)}–${a1.toFixed(0)}`);
   assert.ok(b0 >= 520 && b1 <= 860, `la superposición reproduce la palabra (560–820 ms): ${b0.toFixed(0)}–${b1.toFixed(0)}`);
@@ -677,7 +677,7 @@ await prueba('si al terminar la palabra al significado le queda poco la recitaci
     assert.equal(c.pausas, 0, 'la recitación no se detiene para esperar un final tan corto'); assert.equal(c.atras, 0); assert.ok(c.maxSalto < 100);
     const cola = m.filter(x => !x.p && /001001/.test(x.u) && x.t > 840 && !x.p2 && /tts-glosa/.test(x.u2));
     assert.ok(cola.length >= 2, `el final del significado sigue sonando bajo la recitación que continúa (${cola.length} muestras)`);
-    assert.ok(cola.every(x => x.v === 1 && x.v2 > 0.4 && x.v2 < 0.5), 'recitación a volumen normal, significado de fondo al 45 %');
+    assert.ok(cola.every(x => x.v === 1 && x.v2 > 0.45 && x.v2 < 0.55), 'recitación a volumen normal, significado de fondo al 50 %');
     await p.waitForFunction(() => window.__escucha.controlador.elementoVoz.paused && window.__escucha.controlador.elementoVoz.volume === 1, null, { timeout: 5000 });
     assert.deepEqual(p.errores, []); await p.ctx.close();
   } finally { peticiones.tonoGlosa = 0; }
@@ -706,7 +706,7 @@ await prueba('superposición con un significado MÁS LARGO que la palabra: la re
     assert.equal(c.pausas, 0, 'sin pausa aunque el significado dure más que la palabra'); assert.equal(c.atras, 0); assert.ok(c.maxSalto < 100, `sin huecos: ${c.maxSalto.toFixed(0)} ms`);
     const cola = m.filter(x => !x.p && /001001/.test(x.u) && x.t > 840 && !x.p2 && /tts-glosa/.test(x.u2));
     assert.ok(cola.length >= 3, `el significado sigue sonando de fondo bajo la recitación (${cola.length} muestras)`);
-    assert.ok(cola.every(x => x.v === 1 && x.v2 > 0.4 && x.v2 < 0.5), 'recitación a volumen normal, significado al 45 %');
+    assert.ok(cola.every(x => x.v === 1 && x.v2 > 0.45 && x.v2 < 0.55), 'recitación a volumen normal, significado al 50 %');
     assert.deepEqual(p.errores, []); await p.ctx.close();
   } finally { peticiones.tonoGlosa = 0; }
 });
