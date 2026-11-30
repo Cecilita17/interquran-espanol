@@ -100,11 +100,11 @@ function entorno({ total = 3, datos = i => ale({ clave: '1:' + (i + 1) }), prefs
     if (d.alTiempo) o.alTiempo = d.alTiempo;
   });
   const velocidades = [];
-  let tiempo = null; const supers = [], armadas = [];
+  let tiempo = null; const supers = [], armadas = [], clips = [];
   const controlador = {
     tiempoMs: () => tiempo,
     superponer: d => { supers.push(d); return op(`super:${d.desdeMs}-${d.hastaMs}`, d); }, armarVoz: u => armadas.push(u),
-    reproducirClip: d => op(`clip:${d.desdeMs}-${d.hastaMs}`, d),
+    reproducirClip: d => { clips.push(d); return op(`clip:${d.desdeMs}-${d.hastaMs}`, d); },
     hablar: d => { velocidades.push(d.velocidad); return op(d.lang === 'ar-SA' ? 'arabe:' + d.url : 'traduccion', d); }, hablarLocal: d => { velocidades.push(d.velocidad); return op('significado:' + d.texto, d); },
     pausar() { pausado = true; log.push('pausar'); }, reanudar() { pausado = false; log.push('reanudar'); },
     cancelar() { if (activa) { const a = activa; activa = null; log.push('cancelar:' + a.nombre); a.res('cancelado'); } }
@@ -112,7 +112,7 @@ function entorno({ total = 3, datos = i => ale({ clave: '1:' + (i + 1) }), prefs
   const terminar = (r = 'ok') => { const a = activa; assert.ok(a, 'no hay audio activo'); activa = null; a.res(r); };
   const asentar = async () => { for (let i = 0; i < 20; i++) await Promise.resolve(); };
   const motor = crearMotor({ controlador, total, obtenerAleya: async i => datos(i), alEvento: e => eventos.push(e), temporizador, prefs: { pausaMs: 0, pausaPalabraMs: 0, ...prefs } });
-  return { motor, log, eventos, controlador, velocidades, supers, armadas, ponerTiempo: t => { tiempo = t; }, terminar, asentar, adelantar, get activa() { return activa; }, get pausado() { return pausado; }, restaurar: () => { Date.now = orig; } };
+  return { motor, log, eventos, controlador, velocidades, supers, armadas, clips, ponerTiempo: t => { tiempo = t; }, terminar, asentar, adelantar, get activa() { return activa; }, get pausado() { return pausado; }, restaurar: () => { Date.now = orig; } };
 }
 
 test('motor: ejecuta el plan paso a paso sin solapes', async () => {
@@ -341,6 +341,8 @@ test('motor: recitación con palabras guardadas — la palabra (quedo) y su sign
   assert.deepEqual(sp.voces.map(v => [v.url, v.texto]), [['g3', 'c']], 'su significado, en el mismo paso');
   assert.ok(pre.includes('g3') && !pre.includes('g1'), 'sólo se precarga el significado de la palabra guardada');
   assert.ok(e.armadas.includes('g3'), 'la voz se deja armada antes de la superposición para que arranque a la vez');
+  assert.deepEqual(e.clips.map(c => c.sinPausa), [true, false], 'el tramo que desemboca en la palabra NO detiene el audio (sin corte); el último sí termina');
+  assert.equal(e.clips[0].fundidoMs, 0, 'y sin fundido de salida (no hay corte que suavizar)'); assert.equal(e.supers[0].toleranciaColaMs, 350, 'si al significado le queda poco al acabar la palabra, la recitación no se detiene');
   assert.equal(e.motor.estado, 'terminado');
   e.restaurar();
 });

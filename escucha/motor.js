@@ -20,6 +20,9 @@ const FUNDIDO_CORTE_MS = 70;
 // significado de fondo.
 export const VOLUMEN_PALABRA_SUPERPUESTA = 1;
 export const VOLUMEN_SIGNIFICADO_SUPERPUESTO = 0.45;
+// Si al terminar la palabra al significado le queda MENOS que esto (ms), la recitación sigue sin detenerse y el final del significado termina de fondo;
+// si le queda más, se pausa la recitación hasta que acabe. 0 = esperar siempre.
+export const TOLERANCIA_COLA_SIGNIFICADO_MS = 350;
 export const ESTADOS = ['inactivo', 'cargando', 'reproduciendo', 'pausado', 'terminado', 'error'];
 
 export const PREFS_MOTOR = {
@@ -59,7 +62,8 @@ function tramosConGuardadas(aleya, p, avisos) {
     for (const g of grupos) {
       const ini = aleya.clips[g[0]].ini, fin = aleya.clips[g.at(-1)].fin;
       // La recitación llega SIN incluir la palabra guardada (si no hay recitación previa apreciable, se omite el tramo).
-      if (ini - desde >= 120) pasos.push({ tipo: 'tramo', desdeMs: desde, hastaMs: ini, rep, de, primero: !pasos.length && rep === 1 });
+      // `continua`: este tramo NO detiene el audio al llegar a la palabra (la superposición lo recoge sonando): así no hay corte ni reinicio.
+      if (ini - desde >= 120) pasos.push({ tipo: 'tramo', desdeMs: desde, hastaMs: ini, rep, de, primero: !pasos.length && rep === 1, continua: true });
       pasos.push({ tipo: 'superpuesto', desdeMs: ini, hastaMs: fin, significados: [...g], volumenPalabra: VOLUMEN_PALABRA_SUPERPUESTA, volumenVoz: VOLUMEN_SIGNIFICADO_SUPERPUESTO });
       desde = fin; // la recitación continúa DESPUÉS de la palabra (o del grupo): no se repite; el audio principal ya está colocado ahí
     }
@@ -208,7 +212,7 @@ export function crearMotor({ controlador, obtenerAleya, total, alEvento = () => 
         return controlador.superponer({
           url: d.urlAudio, urlsAlt: d.urlsAlt, desdeMs: paso.desdeMs, hastaMs: paso.hastaMs, volumen: paso.volumenPalabra ?? VOLUMEN_PALABRA_SUPERPUESTA, volumenVoz: paso.volumenVoz ?? VOLUMEN_SIGNIFICADO_SUPERPUESTO,
           voces: paso.significados.map(i => ({ url: d.urlsSignificado?.[i] || null, texto: d.significados[i], lang: 'es-ES', velocidad: m.prefs.velocidadPalabras })),
-          huecoMs: m.prefs.pausaPalabraMs, velocidad: m.prefs.velocidad, alTiempo: rangos ? alTiempo : null, regresarAMs: paso.hastaMs
+          huecoMs: m.prefs.pausaPalabraMs, velocidad: m.prefs.velocidad, alTiempo: rangos ? alTiempo : null, regresarAMs: paso.hastaMs, toleranciaColaMs: TOLERANCIA_COLA_SIGNIFICADO_MS
         });
       }
       case 'recitacion': case 'tramo': {
@@ -222,7 +226,7 @@ export function crearMotor({ controlador, obtenerAleya, total, alEvento = () => 
         };
         const desdeReanudar = m.reanudarEnMs; m.reanudarEnMs = null; // tras un re-plan en pausa: sigue desde donde se quedó, no desde el inicio del tramo
         if (paso.tipo === 'recitacion') emitir({ tipo: 'palabra', palabra: null });
-        const r = await controlador.reproducirClip({ url: d.urlAudio, urlsAlt: d.urlsAlt, desdeMs: desdeReanudar ?? paso.desdeMs ?? 0, hastaMs: paso.hastaMs ?? null, velocidad: m.prefs.velocidad, alTiempo: rangos ? alTiempo : null, fundidoMs: paso.hastaMs != null ? FUNDIDO_CORTE_MS : 0 });
+        const r = await controlador.reproducirClip({ url: d.urlAudio, urlsAlt: d.urlsAlt, desdeMs: desdeReanudar ?? paso.desdeMs ?? 0, hastaMs: paso.hastaMs ?? null, velocidad: m.prefs.velocidad, alTiempo: rangos ? alTiempo : null, fundidoMs: paso.hastaMs != null && !paso.continua ? FUNDIDO_CORTE_MS : 0, sinPausa: !!paso.continua });
         return r;
       }
       default: return 'ok';
