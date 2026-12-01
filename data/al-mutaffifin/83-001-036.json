@@ -49,13 +49,13 @@
   {"pos":3,"ar":"كِتَـٰبَ","tr":"kitaba","es":"el registro","estado":"propuesta"},
   {"pos":4,"ar":"ٱلْفُجَّارِ","tr":"l·fujari","es":"de los libertinos","estado":"propuesta"},
   {"pos":5,"ar":"لَفِى","tr":"lafi","es":"está sin duda en","estado":"propuesta"},
-  {"pos":6,"ar":"سِجِّينٍۢ","tr":"sijjinin","es":"Siyyín","estado":"propuesta","revisar":"sijjīn: nombre propio; se entiende como un registro o lugar donde se anotan las obras de los malvados"}
+  {"pos":6,"ar":"سِجِّينٍۢ","tr":"sijjinin","es":"Siyyín (el registro de los malvados)","estado":"propuesta","revisar":"sijjīn: nombre propio; se entiende como un registro o lugar donde se anotan las obras de los malvados"}
  ],
  "8": [
   {"pos":1,"ar":"وَمَآ","tr":"wama","es":"¿y qué","estado":"propuesta"},
   {"pos":2,"ar":"أَدْرَىٰكَ","tr":"adraka","es":"te hará saber","estado":"propuesta"},
   {"pos":3,"ar":"مَا","tr":"ma","es":"qué es","estado":"propuesta"},
-  {"pos":4,"ar":"سِجِّينٌۭ","tr":"sijjinun","es":"Siyyín?","estado":"propuesta"}
+  {"pos":4,"ar":"سِجِّينٌۭ","tr":"sijjinun","es":"Siyyín (el registro de los malvados)?","estado":"propuesta"}
  ],
  "9": [
   {"pos":1,"ar":"كِتَـٰبٌۭ","tr":"kitabun","es":"un libro","estado":"propuesta"},
@@ -129,13 +129,13 @@
   {"pos":3,"ar":"كِتَـٰبَ","tr":"kitaba","es":"el registro","estado":"propuesta"},
   {"pos":4,"ar":"ٱلْأَبْرَارِ","tr":"l·abrari","es":"de los justos","estado":"propuesta"},
   {"pos":5,"ar":"لَفِى","tr":"lafi","es":"está sin duda en","estado":"propuesta"},
-  {"pos":6,"ar":"عِلِّيِّينَ","tr":"'illiyyina","es":"Illiyín","estado":"propuesta","revisar":"ʿilliyyīn: nombre propio; se entiende como un registro o lugar elevado de los justos"}
+  {"pos":6,"ar":"عِلِّيِّينَ","tr":"'illiyyina","es":"Illiyín (el registro elevado de los justos)","estado":"propuesta","revisar":"ʿilliyyīn: nombre propio; se entiende como un registro o lugar elevado de los justos"}
  ],
  "19": [
   {"pos":1,"ar":"وَمَآ","tr":"wama","es":"¿y qué","estado":"propuesta"},
   {"pos":2,"ar":"أَدْرَىٰكَ","tr":"adraka","es":"te hará saber","estado":"propuesta"},
   {"pos":3,"ar":"مَا","tr":"ma","es":"qué es","estado":"propuesta"},
-  {"pos":4,"ar":"عِلِّيُّونَ","tr":"'illiyyuna","es":"Illiyún?","estado":"propuesta"}
+  {"pos":4,"ar":"عِلِّيُّونَ","tr":"'illiyyuna","es":"Illiyín (el registro elevado de los justos)?","estado":"propuesta"}
  ],
  "20": [
   {"pos":1,"ar":"كِتَـٰبٌۭ","tr":"kitabun","es":"un libro","estado":"propuesta"},
@@ -180,7 +180,7 @@
  "27": [
   {"pos":1,"ar":"وَمِزَاجُهُۥ","tr":"wamizajuhu","es":"y su mezcla","estado":"propuesta"},
   {"pos":2,"ar":"مِن","tr":"min","es":"es de","estado":"propuesta"},
-  {"pos":3,"ar":"تَسْنِيمٍ","tr":"tasnimin","es":"Tasním","estado":"propuesta","revisar":"tasnīm: nombre de una fuente del Paraíso"}
+  {"pos":3,"ar":"تَسْنِيمٍ","tr":"tasnimin","es":"Tasním (una fuente del Paraíso)","estado":"propuesta","revisar":"tasnīm: nombre de una fuente del Paraíso"}
  ],
  "28": [
   {"pos":1,"ar":"عَيْنًۭا","tr":"'aynan","es":"una fuente","estado":"propuesta"},
