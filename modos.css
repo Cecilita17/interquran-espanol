@@ -7,8 +7,14 @@
 .pasaje-acciones .save{font-size:25px}
 .pasaje-acciones .active,.save.active{color:#efcf82}
 .modo-pasaje:focus-within a:focus-visible,.pasaje-acciones button:focus-visible{outline:2px solid currentColor;outline-offset:-2px}
-#reader .modo-pasaje{margin:10px 0}
+#readerToolbar .modo-pasaje{margin-top:6px}
 @media(prefers-color-scheme:light){
   .modo-pasaje{--modo-verde:#e8eee4;--modo-texto:#24523f}
   .save.active{color:#805909}
 }
+.ui-icon{display:inline-block;width:22px;height:22px;fill:none;vertical-align:middle;flex:none}
+#play .ui-icon{width:29px;height:29px}
+#play .play-pausa,#play.sonando .play-triangulo{display:none}
+#play.sonando .play-pausa{display:inline-block}
+.save.active .ui-icon,.library-heart .ui-icon{fill:currentColor}
+.library-actions .ui-icon,.library-tabs .ui-icon{width:18px;height:18px}

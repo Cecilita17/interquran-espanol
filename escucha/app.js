@@ -209,7 +209,7 @@ function alEvento(ev) {
   switch (ev.tipo) {
     case 'estado': {
       const sonando = ev.estado === 'reproduciendo';
-      $('playIcono').textContent = sonando ? '⏸' : '▶';
+      $('play').classList.toggle('sonando', sonando);
       $('play').setAttribute('aria-label', sonando ? 'Pausar' : 'Reproducir');
       if ('mediaSession' in navigator) navigator.mediaSession.playbackState = sonando ? 'playing' : (ev.estado === 'pausado' ? 'paused' : 'none');
       if (ev.estado === 'cargando') $('subtitulo').textContent = `${sura}:${motor.aleya + 1} · Cargando…`;

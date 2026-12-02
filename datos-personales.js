@@ -44,7 +44,6 @@ const datosPersonales = (() => {
   }
 
   function pintarFavorita(boton, activa) {
-    boton.textContent = activa ? '♥' : '♡';
     boton.classList.toggle('active', activa);
     boton.setAttribute('aria-pressed', String(activa));
     boton.setAttribute('aria-label', activa ? 'Quitar aleya de favoritas' : 'Guardar aleya en favoritas');

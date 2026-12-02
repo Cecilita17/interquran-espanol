@@ -53,10 +53,10 @@ function renderLibrary(){
     shown++;
     const heading='<div><h3>'+esc(name)+'</h3><div class="library-meta">'+(v?'Aleya '+key:'Sura '+n)+(notes?(v?' · Nota de aleya':' · Nota de sura'):'')+'</div></div>';
     if(!notes)return '<article class="library-card"><div class="library-card-head">'+heading+
-      libraryAction('remove',key,'♥','class="library-heart" aria-label="Quitar '+key+' de favoritas"')+'</div>'+
+      libraryAction('remove',key,'<svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/icons/ui.svg#heart"/></svg>','class="library-heart" aria-label="Quitar '+key+' de favoritas"')+'</div>'+
       (ar?'<p class="library-ar" lang="ar" dir="rtl">'+esc(ar)+'</p>':'<p class="library-meta">'+(payload?'Texto árabe no disponible.':'Cargando texto…')+'</p>')+
       (es?'<p class="library-translation" lang="es">'+esc(es)+'</p>':payload?'<p class="library-meta">Traducción seleccionada no disponible.</p>':'')+
-      '<div class="library-actions">'+libraryAction('open',key,'Ir a la aleya')+libraryAction('listen',key,'Escuchar')+'</div></article>';
+      '<div class="library-actions">'+libraryAction('open',key,'<svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/icons/ui.svg#book"/></svg> Ir a la aleya')+libraryAction('listen',key,'<svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/icons/ui.svg#headphones"/></svg> Escuchar')+'</div></article>';
     const expanded=library.expanded.has(key), long=note.t.length>240||note.t.split('\n').length>5;
     const preview=long&&!expanded?note.t.split('\n').slice(0,5).join('\n').slice(0,240):note.t;
     const date=new Date(Number(note.u));

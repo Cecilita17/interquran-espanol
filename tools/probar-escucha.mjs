@@ -667,6 +667,26 @@ await prueba('recitación SIN corte tras la palabra: si el significado ya termin
   assert.equal(await p.evaluate(() => window.__escucha.controlador.elemento.volume), 1); assert.deepEqual(p.errores, []); await p.ctx.close();
 });
 
+await prueba('autoavance si la última palabra marcada alcanza el final del archivo', async () => {
+  const p = await pagina({ preparar: () => localStorage.setItem('qwords', '{"1:1:4":{"sura":1,"aleya":1,"pos":4}}') });
+  try {
+    const n = palabras(1)[1];
+    const duracion = INI + (n - 1) * SALTO + PAL_MS - 120;
+    await p.ctx.route(/\/Alafasy\/mp3\/001001\.mp3/, r => conRango(r, wav(duracion)));
+    await modo(p, 'recitacion-guardadas'); await ajustes(p, { traduccion: false });
+    assert.equal(await p.locator('.pal').last().getAttribute('aria-pressed'), 'true');
+    await p.tap('#play');
+    await p.waitForFunction(ms => {
+      const el=window.__escucha.controlador.elemento;
+      return el.hasAttribute('data-superpuesto') && Math.abs(el.duration * 1000 - ms) < 2;
+    }, duracion, { timeout: 5000 });
+    await p.waitForFunction(() => window.__escucha.motor.aleya === 1, null, { timeout: 5000 });
+    assert.equal(await p.getAttribute('#play', 'aria-label'), 'Pausar');
+    assert.ok(await p.locator('.play-pausa').isVisible());
+    assert.deepEqual(p.errores, []);
+  } finally { await p.ctx.close(); }
+});
+
 await prueba('si al terminar la palabra al significado le queda poco la recitación sigue sin detenerse y el final del significado termina de fondo', async () => {
   peticiones.tonoGlosa = 330;     // el significado dura ~100–150 ms más que la palabra (más el arranque del segundo reproductor)
   try {
@@ -838,7 +858,8 @@ await prueba('datos personales y navegación entre Lectura, Inmersivo y Mi bibli
     const favorita = p.locator('#favoritaInmersiva');
     const comprobar = async (boton, activa) => {
       assert.equal(await boton.getAttribute('aria-pressed'), String(activa));
-      assert.equal(await boton.textContent(), activa ? '♥' : '♡');
+      assert.equal(await boton.locator('use').getAttribute('href'), '/icons/ui.svg#heart');
+      assert.equal(await boton.evaluate(el => el.classList.contains('active')), activa);
     };
     await comprobar(favorita, false);
     await favorita.tap(); await comprobar(favorita, true);
