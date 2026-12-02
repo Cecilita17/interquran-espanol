@@ -1,5 +1,4 @@
-// «Escucha inmersiva»: pantalla independiente del lector interlineal. No comparte estado con él:
-// sus preferencias y su progreso se guardan en claves propias (qescucha-*).
+// Escucha inmersiva: motor y preferencias propios, datos personales compartidos con el lector.
 import { crearMotor, MODOS, PREFS_MOTOR } from './motor.js';
 import { crearControlador } from './audio.js';
 import { cargarIndice, datosAleya, RECITADORES, VOCES, VOCES_AR } from './datos.js';
@@ -161,6 +160,7 @@ function pintarAleya(d) {
   $('traduccion').textContent = d.traduccion || (prefs.traduccion ? 'Traducción no disponible.' : '');
   $('panelPalabras').scrollTop = 0;
   pintarSubtitulo();
+  pintarDatosPersonales();
 }
 function pintarSubtitulo(paso) {
   const n = indice[sura];
@@ -221,6 +221,7 @@ function alEvento(ev) {
       progreso.ultima = { s: sura, a: ev.aleya + 1 }; guardarProgreso();
       guardarPosicionCompartida(sura, ev.aleya);
       try { history.replaceState(null, '', `?s=${sura}&a=${ev.aleya + 1}`); } catch (e) {}
+      $('modoLectura').href = $('volver').href = `/?s=${sura}&a=${ev.aleya + 1}`;
       actualizarSesionMultimedia(); $('progreso').firstElementChild.style.width = '0';
       break;
     }
@@ -255,6 +256,7 @@ async function abrirSura(n, aleya = 1, reproducir = false) {
   crearMotorSura(n);
   // Respuesta inmediata: el título y el número de aleya aparecen ya, mientras llegan los datos.
   $('tituloSura').textContent = `${indice[n].nombre} · ${indice[n].es}`; $('subtitulo').textContent = `${n}:${aleya} · Cargando…`;
+  datosActual = null; pintarDatosPersonales();
   $('palabras').innerHTML = ''; $('traduccion').textContent = '';
   const i = Math.max(0, Math.min(aleya - 1, indice[n].aleyas - 1));
   await (reproducir ? motor.reproducir(i) : motor.cargar(i));
@@ -274,7 +276,7 @@ function actualizarSesionMultimedia() {
 function registrarSesionMultimedia() {
   if (!('mediaSession' in navigator)) return;
   const h = (a, f) => { try { navigator.mediaSession.setActionHandler(a, f); } catch (e) { /* acción no soportada */ } };
-  h('play', () => { if (motor?.estado !== 'reproduciendo') controlador.desbloquear(); motor?.alternar(); }); h('pause', () => motor?.pausar());
+  h('play', () => { if ($('hojaNota').open) return; if (motor?.estado !== 'reproduciendo') controlador.desbloquear(); motor?.alternar(); }); h('pause', () => motor?.pausar());
   h('previoustrack', () => motor?.anterior()); h('nexttrack', () => motor?.siguiente());
   h('seekbackward', () => motor?.anterior()); h('seekforward', () => motor?.siguiente());
   h('stop', () => motor?.pausar());
@@ -291,9 +293,78 @@ $('suraBtn').onclick = () => abrirHoja('selector');
 $('modoBtn').onclick = () => { const i = MODOS_INFO.findIndex(m => m[0] === prefs.modo); aplicar({ modo: MODOS_INFO[(i + 1) % MODOS_INFO.length][0] }); mostrarAviso(MODOS_INFO.find(m => m[0] === prefs.modo)[1], true); };
 $('ajustesBtn').onclick = () => abrirHoja('ajustes');
 document.addEventListener('keydown', e => {
-  if (e.target.closest('input,select,textarea')) return;
-  if (e.code === 'Space') { e.preventDefault(); alternarGesto(); } else if (e.key === 'ArrowRight') motor?.siguiente(); else if (e.key === 'ArrowLeft') motor?.anterior(); else if (e.key === 'Escape') cerrarHojas();
+  if ($('hojaNota').open || e.target.closest('input,select,textarea')) return;
+  if (e.code === 'Space') { if (e.target.closest('button,a')) return; e.preventDefault(); alternarGesto(); } else if (e.key === 'ArrowRight') motor?.siguiente(); else if (e.key === 'ArrowLeft') motor?.anterior(); else if (e.key === 'Escape') cerrarHojas();
 });
+
+// La hoja fija su referencia al abrirse, aunque cambie el estado del reproductor.
+const hojaNota = $('hojaNota'), textoNota = $('textoNotaInmersiva');
+let notaAleya, notaClave, notaPendiente = false, relojNota;
+function pintarDatosPersonales() {
+  const disponible = !!datosActual;
+  const key = disponible ? `${sura}:${datosActual.aleya}` : '';
+  $('referenciaAleya').textContent = key;
+  $('favoritaInmersiva').disabled = $('notaInmersiva').disabled = !disponible;
+  datosPersonales.pintarFavorita($('favoritaInmersiva'), disponible && datosPersonales.favoritas().includes(key));
+  const tiene = disponible && datosPersonales.tieneNota(key);
+  $('notaInmersiva').classList.toggle('active', tiene);
+  $('notaInmersiva').setAttribute('aria-label', tiene ? 'Editar nota de la aleya' : 'Notas de la aleya');
+}
+datosPersonales.alCambiar(pintarDatosPersonales);
+$('favoritaInmersiva').onclick = () => {
+  if (!datosActual) return;
+  try { datosPersonales.alternarFavorita(`${sura}:${datosActual.aleya}`); }
+  catch (e) { mostrarAviso('No se pudo guardar el favorito.', true); }
+};
+function guardarNotaPendiente() {
+  clearTimeout(relojNota);
+  if (!notaPendiente) return true;
+  try {
+    datosPersonales.guardarNota(notaClave, textoNota.value);
+    notaPendiente = false;
+    $('estadoNota').textContent = 'Guardada en este dispositivo.';
+    return true;
+  } catch (e) {
+    $('estadoNota').textContent = 'No se pudo guardar la nota.';
+    return false;
+  }
+}
+function elegirNota(clave) {
+  if (!guardarNotaPendiente()) return;
+  notaClave = clave;
+  $('tituloNota').textContent = clave.includes(':') ? 'Nota de la aleya '+clave : 'Notas de '+indice[+clave].nombre;
+  $('notaDeAleya').setAttribute('aria-pressed', String(clave === notaAleya));
+  $('notaDeSura').setAttribute('aria-pressed', String(clave !== notaAleya));
+  textoNota.value = datosPersonales.notas()[clave]?.t || '';
+  $('estadoNota').textContent = 'Guardado automático en este dispositivo.';
+}
+$('notaInmersiva').onclick = () => {
+  if (!datosActual) return;
+  motor.pausar();
+  notaAleya = `${sura}:${datosActual.aleya}`;
+  elegirNota(notaAleya);
+  hojaNota.showModal();
+  textoNota.focus();
+};
+textoNota.oninput = () => {
+  notaPendiente = true;
+  clearTimeout(relojNota);
+  relojNota = setTimeout(guardarNotaPendiente, 250);
+};
+$('notaDeAleya').onclick = () => elegirNota(notaAleya);
+$('notaDeSura').onclick = () => elegirNota(notaAleya.split(':')[0]);
+$('cerrarNota').onclick = () => { if (guardarNotaPendiente()) hojaNota.close(); };
+hojaNota.addEventListener('cancel', e => { if (!guardarNotaPendiente()) e.preventDefault(); });
+addEventListener('pagehide', () => { guardarNotaPendiente(); motor?.pausar(); });
+function volverALectura(e) {
+  if (!motor) return;
+  e.preventDefault();
+  const i = motor.aleya;
+  guardarPosicionCompartida(sura, i);
+  motor.detener();
+  location.href = `/?s=${sura}&a=${i + 1}`;
+}
+$('modoLectura').onclick = $('volver').onclick = volverALectura;
 
 function abrirHoja(id) { cerrarHojas(); $(id).hidden = false; if (id === 'selector') { $('buscar').value = ''; filtrarSuras(); $('aleyaIr').max = indice[sura].aleyas; $('aleyaIr').value = (motor?.aleya ?? 0) + 1; } if (id === 'ajustes') pintarAjustes(); $(id).querySelector('button,input')?.focus?.(); }
 function cerrarHojas() { document.querySelectorAll('.hoja').forEach(h => h.hidden = true); }

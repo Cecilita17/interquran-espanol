@@ -1,0 +1,14 @@
+.modo-pasaje{--modo-verde:#10382c;--modo-oro:#e8c982;--modo-texto:#d4e3db;display:flex;gap:4px;padding:4px;border:1px solid #416451;border-radius:17px;background:var(--modo-verde);flex:none}
+.modo-pasaje>*{flex:1;display:flex;justify-content:center;align-items:center;gap:7px;min-height:40px;padding:4px 6px;border-radius:12px;color:var(--modo-texto);text-decoration:none;font:700 14px 'DM Sans',sans-serif}
+.modo-pasaje [aria-current]{background:var(--modo-oro);color:#17382b}
+.modo-pasaje svg,.pasaje-acciones svg{width:18px;height:18px;flex:none}
+.pasaje-acciones{display:flex;gap:4px;align-items:center;flex:none}
+.pasaje-acciones button{display:grid;place-items:center;width:44px;height:44px;border-radius:12px;color:#d4e3db}
+.pasaje-acciones .save{font-size:25px}
+.pasaje-acciones .active,.save.active{color:#efcf82}
+.modo-pasaje:focus-within a:focus-visible,.pasaje-acciones button:focus-visible{outline:2px solid currentColor;outline-offset:-2px}
+#reader .modo-pasaje{margin:10px 0}
+@media(prefers-color-scheme:light){
+  .modo-pasaje{--modo-verde:#e8eee4;--modo-texto:#24523f}
+  .save.active{color:#805909}
+}

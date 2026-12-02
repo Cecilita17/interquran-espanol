@@ -821,14 +821,75 @@ await prueba('selector de sura y aleya', async () => {
   await p.ctx.close();
 });
 
-await prueba('el lector tradicional sigue intacto y enlaza a la escucha inmersiva', async () => {
-  const ctx = await browser.newContext({ viewport: { width: 390, height: 800 }, serviceWorkers: 'block' }); await simularRed(ctx);
-  await ctx.route(/api\.alquran\.cloud\/v1\/surah$/, r => r.fulfill({ status: 200, contentType: 'application/json', headers: { 'Access-Control-Allow-Origin': '*' }, body: JSON.stringify({ data: [{ number: 1, name: 'x', englishName: 'Al-Fatiha', englishNameTranslation: 'x', numberOfAyahs: 7 }] }) }));
-  const p = await ctx.newPage(); const errs = []; p.on('pageerror', e => errs.push(String(e)));
-  await p.goto(base + '/'); assert.equal(await p.getAttribute('#immersiveHome', 'href'), '/escucha.html');
-  assert.ok(await p.locator('#immersive').count() === 1 && await p.locator('#gear').count() === 1);
-  await p.evaluate(() => { state.chapter = 2; state.i = 9; }); await Promise.all([p.waitForURL(/escucha\.html\?s=2&a=10/), p.click('#immersive', { force: true })]).catch(async () => { await p.evaluate(() => $('immersive').onclick()); await p.waitForURL(/escucha\.html\?s=2&a=10/); });
-  assert.deepEqual(errs, []); await ctx.close();
+await prueba('datos personales y navegación entre Lectura, Inmersivo y Mi biblioteca', async () => {
+  const p = await pagina({
+    url: '/escucha.html?s=94&a=5',
+    preparar: () => {
+      if (localStorage.getItem('savedAyahs') === null) localStorage.setItem('savedAyahs', '["94:6","1:2"]');
+      if (localStorage.getItem('qnotes') === null) localStorage.setItem('qnotes', '{"94:6":{"t":"Nota anterior","u":1}}');
+    }
+  });
+  const ctx = p.ctx;
+  try {
+    await ctx.route(/api\.alquran\.cloud\/v1\/surah\/94\/quran-uthmani/, r => {
+      const fuente = JSON.parse(fs.readFileSync(path.join(root, 'data/fuentes/quran-com-ash-sharh.json'), 'utf8'));
+      return r.fulfill({ json: { data: { ayahs: Object.values(fuente.aleyas).map(ws => ({ text: ws.map(w => w.ar).join(' ') })) } }, headers: { 'Access-Control-Allow-Origin': '*' } });
+    });
+    const favorita = p.locator('#favoritaInmersiva');
+    const comprobar = async (boton, activa) => {
+      assert.equal(await boton.getAttribute('aria-pressed'), String(activa));
+      assert.equal(await boton.textContent(), activa ? '♥' : '♡');
+    };
+    await comprobar(favorita, false);
+    await favorita.tap(); await comprobar(favorita, true);
+    await favorita.tap(); await comprobar(favorita, false);
+    await favorita.tap();
+    await modo(p, 'recitacion');
+    await p.tap('#play');
+    await esperarEstado(p, 'reproduciendo');
+    await p.tap('#notaInmersiva');
+    await esperarEstado(p, 'pausado');
+    await p.fill('#textoNotaInmersiva', 'Nota desde Inmersivo');
+    await p.tap('#notaDeSura');
+    await p.fill('#textoNotaInmersiva', 'Nota de sura');
+    await p.tap('#cerrarNota');
+    await esperarEstado(p, 'pausado');
+    assert.equal(await p.evaluate(() => __escucha.motor.aleya), 4);
+    await p.tap('#play');
+    await esperarEstado(p, 'reproduciendo');
+    await p.tap('#siguiente');
+    await p.waitForFunction(() => document.getElementById('referenciaAleya').textContent === '94:6');
+    await comprobar(favorita, true);
+    assert.equal(await p.getAttribute('#notaInmersiva', 'aria-label'), 'Editar nota de la aleya');
+    await p.tap('#anterior');
+    await p.waitForFunction(() => document.getElementById('referenciaAleya').textContent === '94:5');
+    await p.tap('#modoLectura');
+    await p.waitForSelector('#v4 [data-save].active');
+    assert.equal(await p.textContent('#counter'), '94:5');
+    const corazon = p.locator('#v4 [data-save]');
+    await comprobar(corazon, true);
+    await corazon.tap(); await comprobar(corazon, false);
+    await corazon.tap(); await comprobar(corazon, true);
+    await p.tap('#v4 [data-nota]');
+    assert.equal(await p.inputValue('#notaTxt'), 'Nota desde Inmersivo');
+    await p.fill('#notaTxt', 'Editada desde Lectura');
+    await p.tap('#notaCerrar');
+    await p.waitForFunction(() => !history.state?.note);
+    await p.tap('#immersive');
+    await p.waitForURL(/escucha\.html\?s=94&a=5/);
+    await p.waitForFunction(() => document.getElementById('referenciaAleya').textContent === '94:5');
+    await p.tap('#notaInmersiva');
+    assert.equal(await p.inputValue('#textoNotaInmersiva'), 'Editada desde Lectura');
+    await p.close();
+    const reopened = await ctx.newPage();
+    await reopened.goto(base + '/');
+    await reopened.click('#navLibrary');
+    assert.equal(await reopened.textContent('#favoriteCount'), '3');
+    assert.equal(await reopened.textContent('#noteCount'), '3');
+    await reopened.click('#libraryNotesTab');
+    assert.match(await reopened.textContent('#libraryResults'), /Editada desde Lectura/);
+    assert.deepEqual(p.errores, []);
+  } finally { await ctx.close(); }
 });
 
 await browser.close(); servidor.close();

@@ -1,58 +1,12 @@
-// El lector y la biblioteca comparten una descarga por sura y edición.
-const chapterRequests = new Map();
-function chapterText(chapter,edition){
-  const url=API+'/surah/'+chapter+'/'+edition;
-  if(!chapterRequests.has(url)){
-    const request=(async()=>{
-      const cache=await window.caches?.open('interquran-chapter-text-v1').catch(()=>null);
-      const cached=await cache?.match(url).catch(()=>null);
-      if(cached){
-        try{
-          const data=await cached.json();
-          if(Array.isArray(data.ayahs))return data;
-        }catch(e){}
-      }
-      const data=await get(url);
-      if(!Array.isArray(data.ayahs))throw new Error('Texto de la sura no disponible');
-      await cache?.put(url,new Response(JSON.stringify(data))).catch(()=>{});
-      return data;
-    })();
-    chapterRequests.set(url,request);
-    request.catch(()=>chapterRequests.delete(url));
-  }
-  return chapterRequests.get(url);
-}
-
 const library = { tab:'favorites', filter:'all', query:'', data:new Map(), pending:new Set(), failed:new Set(), expanded:new Set() };
-let libraryNames = {};
-const chapterLabel = n => libraryNames[n]?.nombre || state.chapters.find(c=>c.number===n)?.englishName || SURA_ES[n] || 'Sura '+n;
 const reference = /^([1-9]\d{0,2})(?::([1-9]\d{0,2}))?$/;
 const validKey = k => {
   const m = typeof k === 'string' && k.match(reference);
   return m && +m[1] <= 114 && (!m[2] || !libraryNames[m[1]] || +m[2] <= libraryNames[m[1]].aleyas) ? m : null;
 };
-function readFavorites(){
-  try { const saved=JSON.parse(localStorage.getItem('savedAyahs')||'[]'); return Array.isArray(saved)?saved:[]; }
-  catch(e){return [];}
-}
 const favoriteKeys = () => [...new Set(state.saved.filter(k=>validKey(k)?.[2]))];
 const noteEntries = () => Object.entries(leerNotas()).filter(([k,v])=>validKey(k)&&typeof v?.t==='string'&&v.t.trim());
-function toggleFavorite(k){
-  const saved=readFavorites();
-  state.saved=saved.includes(k)?saved.filter(x=>x!==k):[...saved,k];
-  localStorage.setItem('savedAyahs',JSON.stringify(state.saved));
-  syncLibrary();
-}
 function syncLibrary(){
-  document.querySelectorAll('[data-save]').forEach(b=>{
-    const active=state.saved.includes(state.chapter+':'+(+b.dataset.save+1));
-    b.classList.toggle('active',active);
-    b.setAttribute('aria-pressed',String(active));
-  });
-  const notes=leerNotas();
-  const hasNote=k=>!!notes[k]?.t?.trim();
-  document.querySelectorAll('[data-nota]').forEach(b=>b.classList.toggle('active',hasNote(state.chapter+':'+(+b.dataset.nota+1))));
-  $('notasSura').style.opacity=hasNote(String(state.chapter))?1:.7;
   $('favoriteCount').textContent=favoriteKeys().length;
   $('noteCount').textContent=noteEntries().length;
   if(!$('personalLibrary').classList.contains('hide')) renderLibrary();
@@ -176,14 +130,10 @@ $('libraryResults').onclick=async e=>{
     }
   }
 };
-addEventListener('storage',e=>{
-  if(e.key===null||e.key==='savedAyahs'||e.key==='qnotes'){
-    state.saved=readFavorites();
-    if(!$('personalLibrary').classList.contains('hide')&&library.tab==='favorites')loadLibraryFavorites();
-    syncLibrary();
-  }
+datosPersonales.alCambiar(()=>{
+  if(!$('personalLibrary').classList.contains('hide')&&library.tab==='favorites')loadLibraryFavorites();
+  syncLibrary();
 });
-state.saved=readFavorites();
 get('/data/suras.json').then(d=>{libraryNames=d;syncLibrary();}).catch(()=>{});
 syncLibrary();
 if(history.state?.personalLibrary)showPersonalLibrary();
