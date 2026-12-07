@@ -266,11 +266,20 @@ async function loadWordTimings(chapter){
   if(state.chapter===chapter){state.timings=nextTimings;state.timedAudio=nextAudio;}
  }catch(e){/* Sin datos compatibles: no se simula resaltado */}
 }
+// Durante la reproducción, lleva a la vista (en la zona libre entre la cabecera y el reproductor) lo que está sonando: la traducción o la palabra recitada.
+function seguirEn(el,forzar=false){
+ if(!el||!state.playing)return;
+ const r=el.getBoundingClientRect(),cab=document.getElementById('readerToolbar')?.getBoundingClientRect().bottom||0,pl=$('player'),
+  base=pl&&!pl.classList.contains('hide')?pl.getBoundingClientRect().top:innerHeight,top=Math.max(cab,0)+12,bot=base-12;
+ if(!forzar&&r.top>=top&&r.bottom<=bot)return;
+ const t=Date.now();if(!forzar&&state.ultimoSeguir&&t-state.ultimoSeguir<350)return;state.ultimoSeguir=t;
+ scrollBy({top:r.height>bot-top?r.top-top:(r.top+r.bottom)/2-(top+bot)/2,behavior:'smooth'});
+}
 function highlightWord(verseIndex,wordIndex){
  document.querySelectorAll('.active-word').forEach(e=>e.classList.remove('active-word'));
  if(wordIndex<0)return;
  const el=document.querySelector('[data-word="'+verseIndex+'-'+wordIndex+'"]');
- if(el)el.classList.add('active-word');
+ if(el){el.classList.add('active-word');seguirEn(el)}
 }
 function startWordHighlight(i,a,segments){
  clearInterval(state.highlightTimer);
@@ -290,7 +299,7 @@ function startWordHighlight(i,a,segments){
 }
 
 function audio(url,token,verseIndex){return new Promise(done=>{if(!url||token!==state.token){$('status').textContent='Audio no disponible';return done()}const timed=state.timedAudio[verseIndex]===url,list=[url];if(timed){const alt=url.replace('//audio.qurancdn.com/','//verses.quran.com/');if(alt!==url)list.push(alt);if(state.audio[verseIndex])list.push(state.audio[verseIndex])}const segN=list.length-(timed&&state.audio[verseIndex]?1:0);const tryPlay=k=>{if(k>=list.length||token!==state.token){if(token===state.token)$('status').textContent='Error de audio';return done(false)}const a=new Audio(list[k]);state.track=a;a.playbackRate=+$('speed').value;startWordHighlight(verseIndex,a,timed&&k<segN?state.timings[verseIndex]:null);a.onended=()=>done(true);a.onerror=()=>{clearInterval(state.highlightTimer);tryPlay(k+1)};a.play().catch(e=>{if(e&&e.name==='NotAllowedError'){stop();$('status').textContent='Navegador bloqueó el audio; volvé a tocar play';done()}else{clearInterval(state.highlightTimer);tryPlay(k+1)}})};tryPlay(0)})}
-async function play(single=false){if(state.playing)return;state.playing=true;pintarPlay(true);let token=++state.token;while(state.playing&&token===state.token&&state.i<state.verses.length){let i=state.i;setPos(i);if($('spanish').checked){$('status').textContent='Traducción española · '+state.chapter+':'+(i+1);await speakTranslation(i,token)}for(let k=0;k<state.repeat&&token===state.token;k++){$('status').textContent='Recitación '+(k+1)+'/'+state.repeat;if(await audio(state.timedAudio[i]&&state.timings[i]?state.timedAudio[i]:state.audio[i],token,i)&&token===state.token)markRead(state.chapter,i)}highlightWord(i,-1);clearInterval(state.highlightTimer);if(token!==state.token||single||i===state.verses.length-1)break;await new Promise(ok=>setTimeout(ok,+$('pause').value));if(token!==state.token)break;state.i=i+1}if(token===state.token){state.playing=false;pintarPlay(false);$('status').textContent='Fin de reproducción'}}
+async function play(single=false){if(state.playing)return;state.playing=true;pintarPlay(true);let token=++state.token;while(state.playing&&token===state.token&&state.i<state.verses.length){let i=state.i;const conTrad=$('spanish').checked;setPos(i,!conTrad);if(conTrad){seguirEn($('v'+i)?.querySelector('.translation'),true)}if(conTrad){$('status').textContent='Traducción española · '+state.chapter+':'+(i+1);await speakTranslation(i,token)}for(let k=0;k<state.repeat&&token===state.token;k++){$('status').textContent='Recitación '+(k+1)+'/'+state.repeat;if(await audio(state.timedAudio[i]&&state.timings[i]?state.timedAudio[i]:state.audio[i],token,i)&&token===state.token)markRead(state.chapter,i)}highlightWord(i,-1);clearInterval(state.highlightTimer);if(token!==state.token||single||i===state.verses.length-1)break;await new Promise(ok=>setTimeout(ok,+$('pause').value));if(token!==state.token)break;state.i=i+1}if(token===state.token){state.playing=false;pintarPlay(false);$('status').textContent='Fin de reproducción'}}
 // «Atrás» (botón, gesto del sistema o del navegador) dentro de una sura vuelve a la lista de suras.
 function closeReader(){chapterRequest++;state.readObserver?.disconnect();$('settings').classList.add('hide');stop();view(false);updateReadCounts()}
 addEventListener('popstate',e=>{
