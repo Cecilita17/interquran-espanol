@@ -177,10 +177,26 @@ async function leerSuraGuardada(n){
  if(!txt){motivoSura='todavía no guardada en este dispositivo';return null}
  try{const d=JSON.parse(txt);return Array.isArray(d.verses)&&d.verses.length?{...d,txt}:null}catch(e){motivoSura='copia dañada';return null}
 }
-let motivoSura='';const VERSION_LECTOR='2026-12-17d';
+let motivoSura='';
+function borrarSuraGuardada(n){try{conTope(caches.open('interquran-suras-v1').then(c=>c.delete(claveSura(n))),5000)}catch(e){}}
+// Errores: se guardan (últimos 5) y, si la sura queda sin mostrarse, se ven en pantalla para poder encontrar la causa.
+function anotarError(donde,e){
+ const txt=donde+': '+(e?.message||e)+(e?.stack?' @ '+String(e.stack).split('\n').slice(1,3).join(' ').replace(/\s+/g,' ').slice(0,200):'');
+ try{const l=JSON.parse(localStorage.getItem('qerrores')||'[]');l.unshift(new Date().toISOString().slice(0,19)+' '+txt);localStorage.setItem('qerrores',JSON.stringify(l.slice(0,5)))}catch(x){}
+ console.error(txt);mostrarErrorLector(txt);
+}
+function mostrarErrorLector(txt){
+ const v=$('verses');if(!v||$('reader').classList.contains('hide')||v.querySelector('.ayah'))return;
+ let d=$('errorLector');if(!d){d=document.createElement('div');d.id='errorLector';d.className='error';d.style.cssText='font-size:13px;line-height:1.5;margin-top:10px;word-break:break-word';v.appendChild(d)}
+ d.textContent='Error: '+txt+' · versión '+VERSION_LECTOR;
+}
+addEventListener('error',e=>anotarError('error',e.error||e.message));
+addEventListener('unhandledrejection',e=>anotarError('promesa',e.reason));const VERSION_LECTOR='2026-12-17e';
 async function guardarSura(n,b){if(!b?.verses?.length)return;const ok=await cacheGuardar('interquran-suras-v1',claveSura(n),{verses:b.verses,audio:b.audio,st:b.st,completa:!!b.completa});try{if(ok)localStorage.removeItem('qerror-guardar');else localStorage.setItem('qerror-guardar',almacen.ultimoProblema||'no se pudo guardar')}catch(x){}}
 async function abrirSura(n,first=0,restore=false){stop();const request=++chapterRequest;state.chapter=n;state.i=first;state.verses=[];state.audio=[];state.timings={};state.timedAudio={};if(!restore&&history.state?.reader!==true)history.pushState({reader:true,n,first},'');view(true);$('chapterName').textContent=chapterLabel(n);
- const mostrar=()=>{render();syncReaderPersonal();setPos(first,false);if(state.i)$('v'+state.i)?.scrollIntoView({block:'center'});watchReading();if(!FIXED_GLOSSES[n])translateGlosses(state.chapter);loadWordTimings(n)};
+ const mostrar=()=>{render();   // si falla dibujar, se lanza (la copia guardada se descarta); lo demás no debe dejar la pantalla vacía
+  for(const [k,f] of [['sync',()=>syncReaderPersonal()],['pos',()=>setPos(first,false)],['scroll',()=>{if(state.i)$('v'+state.i)?.scrollIntoView({block:'center'})}],['lectura',()=>watchReading()],['glosas',()=>{if(!FIXED_GLOSSES[n])translateGlosses(state.chapter)}],['tiempos',()=>loadWordTimings(n)]])
+   try{f()}catch(e){anotarError('mostrar/'+k,e)}};
  // Comprobación silenciosa en segundo plano (glosas corregidas, o completar lo que faltó): sólo si algo cambió se actualiza, sin mover la vista ni cortar el audio.
  const comprobar=(previo,espera)=>setTimeout(async()=>{
   const b=await construirSura(n,request,{fresco:true});if(!b||request!==chapterRequest)return;
@@ -197,9 +213,15 @@ async function abrirSura(n,first=0,restore=false){stop();const request=++chapter
  const pintarDiag=()=>{const d=$('diagCarga');if(!d||request!==chapterRequest)return;if(performance.now()-t0<2000)return;d.innerHTML=[...pasos].map(([k,v])=>esc(v.e+' '+k+(v.ms!=null?' · '+(v.ms/1000).toFixed(1)+' s':' · '+((performance.now()-t0)/1000).toFixed(0)+' s…'))).join('<br>')+'<br>'+esc('Copia en el dispositivo: '+motivoSura+(errG?' (último error al guardar: '+errG+')':'')+' · red: '+(navigator.connection?.effectiveType||'?')+(navigator.onLine===false?' sin conexión':'')+' · versión '+VERSION_LECTOR)};
  const relojDiag=setInterval(()=>{if(request!==chapterRequest)return clearInterval(relojDiag);pintarDiag()},500);
  const guardada=await leerSuraGuardada(n);pasos.set('Sura guardada en el dispositivo',{e:guardada?'✓':'—',ms:performance.now()-t0});if(request!==chapterRequest)return false;
- if(guardada){state.verses=guardada.verses;state.audio=guardada.audio||[];if(guardada.st)$('status').textContent=guardada.st;clearInterval(relojDiag);clearTimeout(avisoCarga);mostrar();comprobar(guardada.txt,guardada.completa?2500:800);return true}
+ if(guardada){
+  try{state.verses=guardada.verses;state.audio=guardada.audio||[];if(guardada.st)$('status').textContent=guardada.st;clearInterval(relojDiag);clearTimeout(avisoCarga);mostrar();comprobar(guardada.txt,guardada.completa?2500:800);return true}
+  catch(e){   // la copia guardada no se pudo mostrar: se descarta y se carga desde las fuentes
+   anotarError('copia guardada',e);borrarSuraGuardada(n);motivoSura='la copia guardada falló ('+(e?.message||e)+')';
+   $('verses').innerHTML='<p class="muted">Cargando versículos…</p><div id="diagCarga" class="muted" style="font-size:13px;line-height:1.6;margin-top:10px"></div>';
+  }
+ }
  pintarDiag();const b=await construirSura(n,request,{rapido:true,informe:(k,e,ms)=>{pasos.set(k,{e,ms});pintarDiag()}});clearInterval(relojDiag);clearTimeout(avisoCarga);if(request!==chapterRequest)return false;if(!b){$('verses').innerHTML='<p class="error">No se pudo obtener el texto árabe.</p>';return}
- state.verses=b.verses;state.audio=b.audio;if(b.st)$('status').textContent=b.st;mostrar();await guardarSura(n,b);if(!b.completa)comprobar(JSON.stringify({verses:b.verses,audio:b.audio,st:b.st,completa:false}),800);return true}
+ state.verses=b.verses;state.audio=b.audio;if(b.st)$('status').textContent=b.st;try{mostrar()}catch(e){anotarError('dibujar',e);return false}await guardarSura(n,b);if(!b.completa)comprobar(JSON.stringify({verses:b.verses,audio:b.audio,st:b.st,completa:false}),800);return true}
 
 
 // Suras con glosario fijo en español (data/<carpeta>/index.json): no usan traducción automática.
