@@ -76,6 +76,30 @@ const $=id=>document.getElementById(id),API='https://api.alquran.cloud/v1',QDC='
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;','\'':'&#39;'}[c])),strip=s=>{let d=document.createElement('div');d.innerHTML=s||'';return d.textContent};
 function trES(s){return String(s||'').replace(/[āĀ]/g,'a').replace(/[īĪ]/g,'i').replace(/[ūŪ]/g,'u').replace(/ḥ/g,'h').replace(/ṣ/g,'s').replace(/ḍ/g,'d').replace(/ṭ/g,'t').replace(/ẓ/g,'z').replace(/[ʿʾʻ‘’]/g,"'").replace(/kh/gi,'j').replace(/sh/gi,'sh').replace(/gh/gi,'g').replace(/th/gi,'z').replace(/dh/gi,'d').replace(/-/g,'·')}
 async function get(url){let r=await fetch(url);if(!r.ok)throw Error('Fuente de datos no disponible');let j=await r.json();return j.data||j}
+// Caché persistente (Cache API) de las MISMAS fuentes de datos (Al Quran Cloud y Quran.com): el texto, las palabras y los tiempos no cambian, así que
+// una sura ya descargada (o precargada) se abre al instante y sin red. Las peticiones idénticas en curso se comparten.
+const datosEnCurso=new Map();
+function jsonCacheado(url){
+ if(datosEnCurso.has(url))return datosEnCurso.get(url);
+ const p=(async()=>{
+  const c=await window.caches?.open('interquran-datos-v1').catch(()=>null);
+  const hit=await c?.match(url).catch(()=>null);
+  if(hit){try{return await hit.json()}catch(e){}}
+  const r=await fetch(url);if(!r.ok)throw Error('Fuente de datos no disponible');
+  const j=await r.json();await c?.put(url,new Response(JSON.stringify(j))).catch(()=>{});return j;
+ })();
+ datosEnCurso.set(url,p);const quitar=()=>datosEnCurso.delete(url);p.then(quitar,quitar);return p;
+}
+const datoCacheado=async url=>{const j=await jsonCacheado(url);return j.data||j};
+const urlPalabras=(n,pag)=>QDC+'/verses/by_chapter/'+n+'?language=es&words=true&word_fields=text_uthmani,text_uthmani_simple,text_indopak&per_page=50&page='+pag;
+const urlTiempos=(rec,n,pag)=>'https://api.quran.com/api/v4/recitations/'+rec+'/by_chapter/'+n+'?fields=segments&per_page=50&page='+pag;
+// Descarga todas las páginas de una consulta paginada de Quran.com: la primera da el total y el resto va en paralelo.
+async function paginas(urlDe){
+ const primera=await jsonCacheado(urlDe(1)),total=Math.min(primera.pagination?.total_pages||1,8),resto=[];
+ if(total>1)resto.push(...await Promise.all(Array.from({length:total-1},(_,k)=>jsonCacheado(urlDe(k+2)))));
+ return [primera,...resto];
+}
+function recitadorId(){return /afasy/i.test(state.reciter)?7:/shuraym|shuraim/i.test(state.reciter)?10:0}
 // El lector y la biblioteca comparten una descarga por sura y edición.
 const chapterRequests = new Map();
 function chapterText(chapter,edition){
@@ -104,7 +128,7 @@ function chapterText(chapter,edition){
 let libraryNames = {};
 const chapterLabel = n => libraryNames[n]?.nombre || state.chapters.find(c=>c.number===n)?.englishName || SURA_ES[n] || 'Sura '+n;
 
-async function wordByWord(chapter){let rows=[];for(let page=1;page<=8;page++){let d=await get(QDC+'/verses/by_chapter/'+chapter+'?language=es&words=true&word_fields=text_uthmani,text_uthmani_simple,text_indopak&per_page=50&page='+page);rows.push(...(d.verses||[]));if(!d.pagination?.next_page)break}return rows}
+async function wordByWord(chapter){const rows=[];for(const d of await paginas(pag=>urlPalabras(chapter,pag)))rows.push(...(d.verses||[]));return rows}
 function alignedArabic(v,words){let base=String(v.ar).trim().split(/\s+/).filter(Boolean),found=words.map(w=>w.text_uthmani||w.text_uthmani_simple||w.text_indopak||w.text||'');if(found.length===words.length&&found.every(w=>/[\u0621-\u064a\u0671-\u06d3]/u.test(w)))return found;if(base.length===words.length)return base;return null}
 function pintarPlay(sonando){
   $('play').classList.toggle('sonando',sonando);
@@ -114,10 +138,11 @@ function stop(){state.token++;state.playing=false;state.track?.pause();state.tra
 const LUPA='<svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/icons/ui.svg#search"/></svg>';function homeIcon(read){const h=$('home');h.innerHTML=read?'<svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/icons/ui.svg#home"/></svg>':LUPA;h.setAttribute('aria-label',read?'Volver a la lista de suras':'Buscar sura')}function view(read){$('appHeader').classList.toggle('hide',read);homeIcon(read);$('home').classList.remove('hide');$('personalLibrary').classList.add('hide');$('libraryNav').classList.toggle('hide',read);$('navLibrary').removeAttribute('aria-current');$('navQuran').setAttribute('aria-current','page');$('library').classList.toggle('hide',read);$('reader').classList.toggle('hide',!read);$('player').classList.toggle('hide',!read);scrollTo(0,0)}
 // Significado del nombre de cada sura en español.
 const SURA_ES={1:"La Apertura",2:"La Vaca",3:"La Familia de Imran",4:"Las Mujeres",5:"La Mesa Servida",6:"El Ganado",7:"Las Alturas",8:"El Botín",9:"El Arrepentimiento",10:"Jonás",11:"Hud",12:"José",13:"El Trueno",14:"Abraham",15:"Al-Hiyr (La Roca)",16:"Las Abejas",17:"El Viaje Nocturno",18:"La Caverna",19:"María",20:"Ta-Ha",21:"Los Profetas",22:"La Peregrinación",23:"Los Creyentes",24:"La Luz",25:"El Criterio",26:"Los Poetas",27:"Las Hormigas",28:"El Relato",29:"La Araña",30:"Los Bizantinos",31:"Luqman",32:"La Prosternación",33:"Los Coaligados",34:"Saba",35:"El Creador",36:"Ya-Sin",37:"Los Dispuestos en Filas",38:"Sad",39:"Los Grupos",40:"El Perdonador",41:"Explicadas en Detalle",42:"La Consulta",43:"Los Adornos de Oro",44:"El Humo",45:"La Arrodillada",46:"Las Dunas",47:"Muhammad",48:"La Victoria",49:"Las Habitaciones",50:"Qaf",51:"Los Vientos que Dispersan",52:"El Monte",53:"La Estrella",54:"La Luna",55:"El Compasivo",56:"El Suceso",57:"El Hierro",58:"La Disputa",59:"La Reunión",60:"La Examinada",61:"Las Filas",62:"El Viernes",63:"Los Hipócritas",64:"La Pérdida Mutua",65:"El Divorcio",66:"La Prohibición",67:"La Soberanía",68:"La Pluma",69:"La Verdad Inevitable",70:"Las Vías de Ascenso",71:"Noé",72:"Los Genios",73:"El Envuelto",74:"El Cubierto con el Manto",75:"La Resurrección",76:"El Ser Humano",77:"Las Enviadas",78:"La Noticia",79:"Las que Arrancan",80:"Frunció el Ceño",81:"El Plegamiento",82:"La Hendidura",83:"Los Defraudadores",84:"El Resquebrajamiento",85:"Las Constelaciones",86:"El Astro Nocturno",87:"El Altísimo",88:"La Envolvente",89:"El Alba",90:"La Ciudad",91:"El Sol",92:"La Noche",93:"La Mañana Luminosa",94:"La Expansión",95:"La Higuera",96:"El Coágulo",97:"El Decreto",98:"La Prueba Clara",99:"El Terremoto",100:"Los Corceles",101:"La Calamidad",102:"La Rivalidad",103:"El Tiempo",104:"El Difamador",105:"El Elefante",106:"Quraish",107:"La Ayuda Mínima",108:"La Abundancia",109:"Los Incrédulos",110:"El Auxilio",111:"Las Fibras",112:"La Sinceridad",113:"El Amanecer",114:"Los Hombres"};
-async function chapters(){try{state.chapters=await get(API+'/surah');$('surahs').innerHTML=state.chapters.map(c=>'<button class="card surah" data-ch="'+c.number+'"><span class="number">'+c.number+'</span><span><b>'+esc(c.englishName)+'</b><br><span class="muted">'+esc(SURA_ES[c.number]||c.englishNameTranslation)+' · '+c.numberOfAyahs+' aleyas</span><span class="read" data-read="'+c.number+'"></span></span><span class="title-ar" lang="ar">'+esc(c.name)+'</span></button>').join('');document.querySelectorAll('[data-ch]').forEach(b=>b.onclick=()=>openChapter(+b.dataset.ch,savedPositions()[b.dataset.ch]||0));updateReadCounts()}catch(e){$('surahs').innerHTML='<p class="error">No se pudo cargar el índice. Verificá Internet.</p>'}}
-async function reciters(){try{let all=await get(API+'/edition/format/audio');let a=all.find(e=>/alafasy|afasy|afassi/i.test(e.englishName+' '+e.identifier)),s=all.find(e=>/shuraim|shuraym/i.test(e.englishName+' '+e.identifier));$('reciter').options[0].value=a?.identifier||'ar.alafasy';$('reciter').options[1].value=s?.identifier||'ar.shuraym';if(![...$('reciter').options].some(o=>o.value===state.reciter))state.reciter=$('reciter').options[0].value;$('reciter').value=state.reciter}catch(e){$('reciter').value=state.reciter}}
+async function chapters(){try{state.chapters=await datoCacheado(API+'/surah');$('surahs').innerHTML=state.chapters.map(c=>'<button class="card surah" data-ch="'+c.number+'"><span class="number">'+c.number+'</span><span><b>'+esc(c.englishName)+'</b><br><span class="muted">'+esc(SURA_ES[c.number]||c.englishNameTranslation)+' · '+c.numberOfAyahs+' aleyas</span><span class="read" data-read="'+c.number+'"></span></span><span class="title-ar" lang="ar">'+esc(c.name)+'</span></button>').join('');document.querySelectorAll('[data-ch]').forEach(b=>b.onclick=()=>openChapter(+b.dataset.ch,savedPositions()[b.dataset.ch]||0));updateReadCounts()}catch(e){$('surahs').innerHTML='<p class="error">No se pudo cargar el índice. Verificá Internet.</p>'}}
+async function reciters(){try{let all=await datoCacheado(API+'/edition/format/audio');let a=all.find(e=>/alafasy|afasy|afassi/i.test(e.englishName+' '+e.identifier)),s=all.find(e=>/shuraim|shuraym/i.test(e.englishName+' '+e.identifier));$('reciter').options[0].value=a?.identifier||'ar.alafasy';$('reciter').options[1].value=s?.identifier||'ar.shuraym';if(![...$('reciter').options].some(o=>o.value===state.reciter))state.reciter=$('reciter').options[0].value;$('reciter').value=state.reciter}catch(e){$('reciter').value=state.reciter}}
 let chapterRequest=0;
-async function openChapter(n,first=0,restore=false){stop();const request=++chapterRequest;state.chapter=n;state.i=first;state.verses=[];state.audio=[];state.timings={};state.timedAudio={};if(!restore&&history.state?.reader!==true)history.pushState({reader:true,n,first},'');view(true);$('chapterName').textContent=chapterLabel(n);$('verses').innerHTML='<p class="muted">Cargando versículos…</p>';const [a,t,w,r]=await Promise.allSettled([chapterText(n,'quran-uthmani'),chapterText(n,state.trans),wordByWord(n),get(API+'/surah/'+n+'/'+state.reciter)]);if(request!==chapterRequest)return false;if(a.status!=='fulfilled'){$('verses').innerHTML='<p class="error">No se pudo obtener el texto árabe.</p>';return}state.verses=a.value.ayahs.map((v,i)=>({ar:v.text,es:t.status==='fulfilled'?t.value.ayahs[i]?.text||'':'',words:[]}));if(w.status==='fulfilled')for(const v of w.value){let dest=state.verses[v.verse_number-1];if(!dest)continue;let ws=(v.words||[]).filter(x=>x.char_type_name==='word'),aw=alignedArabic(dest,ws);if(aw)dest.words=ws.map((x,j)=>({ar:aw[j],tr:trES(x.transliteration?.text),en:strip(x.translation?.text||''),es:null}))}state.audio=r.status==='fulfilled'?r.value.ayahs.map(x=>x.audio||''):[];state.timings={};state.timedAudio={};await applyFixedGlosses(n);if(request!==chapterRequest)return false;render();syncReaderPersonal();setPos(first,false);if(state.i)$('v'+state.i)?.scrollIntoView({block:'center'});watchReading();if(!FIXED_GLOSSES[n])translateGlosses(state.chapter);loadWordTimings(n);return true}
+async function openChapter(n,first=0,restore=false){precarga.abriendo++;try{return await abrirSura(n,first,restore)}finally{precarga.abriendo--}}
+async function abrirSura(n,first=0,restore=false){stop();const request=++chapterRequest;state.chapter=n;state.i=first;state.verses=[];state.audio=[];state.timings={};state.timedAudio={};if(!restore&&history.state?.reader!==true)history.pushState({reader:true,n,first},'');view(true);$('chapterName').textContent=chapterLabel(n);$('verses').innerHTML='<p class="muted">Cargando versículos…</p>';const [a,t,w,r]=await Promise.allSettled([chapterText(n,'quran-uthmani'),chapterText(n,state.trans),wordByWord(n),datoCacheado(API+'/surah/'+n+'/'+state.reciter)]);if(request!==chapterRequest)return false;if(a.status!=='fulfilled'){$('verses').innerHTML='<p class="error">No se pudo obtener el texto árabe.</p>';return}state.verses=a.value.ayahs.map((v,i)=>({ar:v.text,es:t.status==='fulfilled'?t.value.ayahs[i]?.text||'':'',words:[]}));if(w.status==='fulfilled')for(const v of w.value){let dest=state.verses[v.verse_number-1];if(!dest)continue;let ws=(v.words||[]).filter(x=>x.char_type_name==='word'),aw=alignedArabic(dest,ws);if(aw)dest.words=ws.map((x,j)=>({ar:aw[j],tr:trES(x.transliteration?.text),en:strip(x.translation?.text||''),es:null}))}state.audio=r.status==='fulfilled'?r.value.ayahs.map(x=>x.audio||''):[];state.timings={};state.timedAudio={};await applyFixedGlosses(n);if(request!==chapterRequest)return false;render();syncReaderPersonal();setPos(first,false);if(state.i)$('v'+state.i)?.scrollIntoView({block:'center'});watchReading();if(!FIXED_GLOSSES[n])translateGlosses(state.chapter);loadWordTimings(n);return true}
 
 
 // Suras con glosario fijo en español (data/<carpeta>/index.json): no usan traducción automática.
@@ -131,8 +156,8 @@ async function applyFixedGlosses(chapter,request=chapterRequest){
   .replace(/[^\u0621-\u064A]/g,'').replace(/ءا/g,'ا');
  let applied=0,skipped=0,pending=0,manifest=null;
  try{
-  manifest=await (await fetch('/data/'+dir+'/index.json',{cache:'no-store'})).json();
-  const books=await Promise.all((manifest.bloques||[]).map(b=>fetch('/data/'+dir+'/'+b.archivo,{cache:'no-store'}).then(r=>{if(!r.ok)throw new Error('Archivo no disponible: '+b.archivo);return r.json()})));
+  manifest=await (await fetch('/data/'+dir+'/index.json')).json();
+  const books=await Promise.all((manifest.bloques||[]).map(b=>fetch('/data/'+dir+'/'+b.archivo).then(r=>{if(!r.ok)throw new Error('Archivo no disponible: '+b.archivo);return r.json()})));
   if(request!==chapterRequest)return;
   for(const book of books)for(const [verseNumber,entries] of Object.entries(book.aleyas||{})){
    const verse=state.verses[Number(verseNumber)-1];
@@ -246,12 +271,11 @@ function talk(text,token){return new Promise(done=>{if(!text||!window.speechSynt
 async function loadWordTimings(chapter){
  // Recitación 7: Mishary Rashid Alafasy; recitación 10: Saud Ash-Shuraym. Los segmentos sólo se usan con
  // la URL de audio devuelta por ESTA MISMA API para evitar desincronización.
- const recId=/afasy/i.test(state.reciter)?7:/shuraym|shuraim/i.test(state.reciter)?10:0;if(!recId)return;
+ const recId=recitadorId();if(!recId)return;
  const nextTimings={},nextAudio={};
  try{
-  for(let page=1;page<=8;page++){
-   const r=await fetch('https://api.quran.com/api/v4/recitations/'+recId+'/by_chapter/'+chapter+'?fields=segments&per_page=50&page='+page);
-   if(!r.ok)break;const d=await r.json();const files=d.audio_files||[];
+  for(const d of await paginas(pag=>urlTiempos(recId,chapter,pag))){
+   const files=d.audio_files||[];
    files.forEach(f=>{
     const idx=Number(String(f.verse_key||'').split(':')[1])-1;
     if(!Number.isInteger(idx)||idx<0)return;
@@ -261,7 +285,6 @@ async function loadWordTimings(chapter){
     // es relativo al audio de la aleya, no al archivo de la sura.
     nextTimings[idx]=segments;nextAudio[idx]=f.url.startsWith('http')?f.url:'https://audio.qurancdn.com/'+f.url.replace(/^\//,'');
    });
-   if(!d.pagination?.next_page)break;
   }
   if(state.chapter===chapter){state.timings=nextTimings;state.timedAudio=nextAudio;}
  }catch(e){/* Sin datos compatibles: no se simula resaltado */}
@@ -325,7 +348,33 @@ function closeSearch(){$('q').value='';filterSuras();$('searchbar').classList.ad
 $('home').onclick=()=>{if($('library').classList.contains('hide')){if(history.state?.reader===true)history.back();else closeReader();return}$('searchbar').classList.contains('hide')?openSearch():closeSearch()};
 $('q').oninput=filterSuras;$('qx').onclick=closeSearch;
 $('q').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();const f=document.querySelector('#surahs [data-ch]:not(.hide)');if(f){$('q').blur();f.click()}}else if(e.key==='Escape')closeSearch()};
-homeIcon(false);chapters();reciters();
+// Precarga en segundo plano de TODAS las suras (mismas fuentes: texto árabe, traducción, palabra por palabra, recitación, tiempos y glosas):
+// una a una, con pausa, sin competir con la sura que se está abriendo, y no se hace con el ahorro de datos activado. Lo ya precargado queda en la caché.
+const precarga={activa:false,abriendo:0};
+async function precargarSura(n){
+ const rec=recitadorId(),dir=FIXED_GLOSSES[n];
+ const tareas=[chapterText(n,'quran-uthmani'),chapterText(n,state.trans),paginas(pag=>urlPalabras(n,pag)),datoCacheado(API+'/surah/'+n+'/'+state.reciter)];
+ if(rec)tareas.push(paginas(pag=>urlTiempos(rec,n,pag)));
+ if(dir)tareas.push(fetch('/data/'+dir+'/index.json').then(r=>r.json()).then(m=>Promise.all((m.bloques||[]).map(b=>fetch('/data/'+dir+'/'+b.archivo).then(r=>r.arrayBuffer())))));
+ await Promise.all(tareas);
+}
+async function iniciarPrecarga(){
+ if(precarga.activa||navigator.connection?.saveData||!state.chapters.length)return;precarga.activa=true;
+ const clave=state.reciter+'|'+state.trans;let hechas={};try{hechas=JSON.parse(localStorage.getItem('qprecarga')||'{}')}catch(e){}
+ if(hechas.clave!==clave)hechas={clave,suras:[]};
+ let actual=1;try{actual=+JSON.parse(localStorage.getItem('qposition')||'{}').chapter||1}catch(e){}
+ const orden=[...state.chapters.map(c=>c.number)].sort((a,b)=>((a-actual+114)%114)-((b-actual+114)%114));   // empieza por la sura actual y sigue en orden
+ let fallos=0;
+ for(const n of orden){
+  if(hechas.suras.includes(n))continue;
+  while(precarga.abriendo>0||document.hidden)await new Promise(ok=>setTimeout(ok,1500));
+  try{await precargarSura(n);hechas.suras.push(n);try{localStorage.setItem('qprecarga',JSON.stringify(hechas))}catch(e){};fallos=0}
+  catch(e){if(++fallos>=3)break;await new Promise(ok=>setTimeout(ok,20000))}
+  await new Promise(ok=>setTimeout(ok,400));
+ }
+ precarga.activa=false;
+}
+homeIcon(false);chapters().then(()=>{if(window.requestIdleCallback)requestIdleCallback(()=>setTimeout(iniciarPrecarga,3000),{timeout:8000});else setTimeout(iniciarPrecarga,6000)});reciters();
 if('serviceWorker' in navigator && location.protocol==='https:'){window.addEventListener('load',()=>navigator.serviceWorker.register('/sw.js').catch(console.warn))}</script><script>
 // Entrada a «Escucha inmersiva» (pantalla independiente): abre la sura y la aleya actuales del lector.
 
