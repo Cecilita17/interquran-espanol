@@ -11,9 +11,17 @@ const b = await chromium.launch(), ctx = await b.newContext({ viewport: { width:
 p.on('pageerror', e => errs.push(String(e))); p.on('request', r => hosts.add(new URL(r.url()).host));
 await ctx.addInitScript(() => { if (!localStorage.getItem('qposition')) localStorage.setItem('qposition', JSON.stringify({ chapter: 111, i: 0 })); });
 await p.goto(base); await p.waitForSelector('[data-ch="113"]');
-await p.waitForFunction(() => { try { return JSON.parse(localStorage.qprecarga).suras.length >= 4 } catch (e) { return false } }, null, { timeout: 90000, polling: 500 });
-const hechas = await p.evaluate(() => JSON.parse(localStorage.qprecarga).suras); console.log('suras precargadas:', hechas.join(','));
+await p.waitForFunction(() => { try { return Object.values(JSON.parse(localStorage.qprecarga2))[0].length >= 4 } catch (e) { return false } }, null, { timeout: 90000, polling: 500 });
+const hechas = await p.evaluate(() => Object.values(JSON.parse(localStorage.qprecarga2))[0]); console.log('suras precargadas:', hechas.join(','));
 assert.deepEqual(hechas.slice(0, 4), [111, 112, 113, 114], 'empieza por la sura actual y sigue en orden');
+// «Una vez y listo»: con todo precargado, abrir la app de nuevo no descarga nada de las fuentes externas.
+await p.evaluate(() => { const k = Object.keys(JSON.parse(localStorage.qprecarga2))[0], o = {}; o[k] = Array.from({ length: 114 }, (_, i) => i + 1); localStorage.setItem('qprecarga2', JSON.stringify(o)); });
+const externas = []; p.on('request', r => { if (/api\.alquran\.cloud|api\.qurancdn\.com|api\.quran\.com/.test(r.url())) externas.push(r.url()); });
+await p.reload(); await p.waitForSelector('[data-ch="113"]'); await p.waitForTimeout(6000);   // más que el retardo de arranque de la precarga
+const t1 = Date.now(); await p.evaluate(() => openChapter(113, 0)); await p.waitForSelector('#v0 .word', { timeout: 5000 }); const ms1 = Date.now() - t1;
+await p.waitForTimeout(1500);
+console.log(`segunda apertura de la app: ${externas.length} peticiones externas; sura 113 en ${ms1} ms`);
+assert.deepEqual(externas, [], 'ya precargado: no se vuelve a descargar nada');
 // sin red hacia las fuentes externas: lo precargado sale de la caché
 await ctx.route(/api\.alquran\.cloud|api\.qurancdn\.com|api\.quran\.com/, r => r.abort());
 await p.reload(); await p.waitForSelector('[data-ch="113"]', { timeout: 15000 }).catch(() => {});

@@ -360,21 +360,24 @@ async function precargarSura(n){
 }
 async function iniciarPrecarga(){
  if(precarga.activa||navigator.connection?.saveData||!state.chapters.length)return;precarga.activa=true;
- const clave=state.reciter+'|'+state.trans;let hechas={};try{hechas=JSON.parse(localStorage.getItem('qprecarga')||'{}')}catch(e){}
- if(hechas.clave!==clave)hechas={clave,suras:[]};
+ await reciterListo;   // el recitador definitivo ya está elegido
+ try{navigator.storage?.persist?.()}catch(e){}   // pide que el navegador no borre lo precargado
+ const clave=state.reciter+'|'+state.trans;let todo={};try{todo=JSON.parse(localStorage.getItem('qprecarga2')||'{}')||{}}catch(e){}
+ const hechas={suras:todo[clave]||[]};
+ if(hechas.suras.length>=state.chapters.length){precarga.activa=false;return}   // ya está todo: no se hace nada más, nunca
  let actual=1;try{actual=+JSON.parse(localStorage.getItem('qposition')||'{}').chapter||1}catch(e){}
  const orden=[...state.chapters.map(c=>c.number)].sort((a,b)=>((a-actual+114)%114)-((b-actual+114)%114));   // empieza por la sura actual y sigue en orden
  let fallos=0;
  for(const n of orden){
   if(hechas.suras.includes(n))continue;
   while(precarga.abriendo>0||document.hidden)await new Promise(ok=>setTimeout(ok,1500));
-  try{await precargarSura(n);hechas.suras.push(n);try{localStorage.setItem('qprecarga',JSON.stringify(hechas))}catch(e){};fallos=0}
+  try{await precargarSura(n);hechas.suras.push(n);todo[clave]=hechas.suras;try{localStorage.setItem('qprecarga2',JSON.stringify(todo))}catch(e){};fallos=0}
   catch(e){if(++fallos>=3)break;await new Promise(ok=>setTimeout(ok,20000))}
   await new Promise(ok=>setTimeout(ok,400));
  }
  precarga.activa=false;
 }
-homeIcon(false);chapters().then(()=>{if(window.requestIdleCallback)requestIdleCallback(()=>setTimeout(iniciarPrecarga,3000),{timeout:8000});else setTimeout(iniciarPrecarga,6000)});reciters();
+homeIcon(false);const reciterListo=reciters();chapters().then(()=>{if(window.requestIdleCallback)requestIdleCallback(()=>setTimeout(iniciarPrecarga,3000),{timeout:8000});else setTimeout(iniciarPrecarga,6000)});
 if('serviceWorker' in navigator && location.protocol==='https:'){window.addEventListener('load',()=>navigator.serviceWorker.register('/sw.js').catch(console.warn))}</script><script>
 // Entrada a «Escucha inmersiva» (pantalla independiente): abre la sura y la aleya actuales del lector.
 
