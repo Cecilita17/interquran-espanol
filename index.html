@@ -80,17 +80,29 @@ function trES(s){return String(s||'').replace(/[āĀ]/g,'a').replace(/[īĪ]/g,'
 async function get(url){let r=await fetch(url,conLimite(15000));if(!r.ok)throw Error('Fuente de datos no disponible');let j=await r.json();return j.data||j}
 // Caché persistente (Cache API) de las MISMAS fuentes de datos (Al Quran Cloud y Quran.com): el texto, las palabras y los tiempos no cambian, así que
 // una sura ya descargada (o precargada) se abre al instante y sin red. Las peticiones idénticas en curso se comparten.
+// Acceso a la caché del navegador SIEMPRE con tope de tiempo: en algunos teléfonos la Cache API puede tardar muchísimo o no responder.
+// Si no responde a tiempo, se sigue sin ella (como si no hubiera nada guardado) y, en esta sesión, no se vuelve a esperar por ella.
+const almacen={lento:false,ultimoProblema:''};
+const conTope=(p,ms,v=null)=>Promise.race([Promise.resolve(p).catch(()=>v),new Promise(ok=>setTimeout(()=>ok(v),ms))]);
+async function cacheLeer(nombre,url,ms=2000){
+ if(!window.caches||almacen.lento)return null;
+ const fuera={};const r=await conTope((async()=>{const c=await caches.open(nombre),h=await c.match(url);return h?await h.text():null})(),ms,fuera);
+ if(r===fuera){almacen.lento=true;almacen.ultimoProblema='la caché del navegador no respondió en '+(ms/1000)+' s';return null}
+ if(r==null)return null;try{return JSON.parse(r)}catch(e){return null}
+}
+function cacheGuardar(nombre,url,datos){   // no se espera: guardar nunca retrasa la pantalla
+ if(!window.caches)return Promise.resolve(false);
+ return conTope(caches.open(nombre).then(c=>c.put(url,new Response(typeof datos==='string'?datos:JSON.stringify(datos)))).then(()=>true),30000,false).then(ok=>{if(!ok)almacen.ultimoProblema='no se pudo guardar en la caché del navegador';return ok},()=>false);
+}
 const datosEnCurso=new Map();
 const conLimite=ms=>{try{return {signal:AbortSignal.timeout(ms)}}catch(e){return {}}};   // una fuente lenta o colgada no bloquea la app
 const aTiempo=(p,ms)=>Promise.race([p,new Promise((_,no)=>setTimeout(()=>no(new Error('Fuente lenta')),ms))]);
 function jsonCacheado(url){
  if(datosEnCurso.has(url))return datosEnCurso.get(url);
  const p=(async()=>{
-  const c=await window.caches?.open('interquran-datos-v1').catch(()=>null);
-  const hit=await c?.match(url).catch(()=>null);
-  if(hit){try{return await hit.json()}catch(e){}}
+  const hit=await cacheLeer('interquran-datos-v1',url);if(hit)return hit;
   const r=await fetch(url,conLimite(15000));if(!r.ok)throw Error('Fuente de datos no disponible');
-  const j=await r.json();await c?.put(url,new Response(JSON.stringify(j))).catch(()=>{});return j;
+  const j=await r.json();cacheGuardar('interquran-datos-v1',url,j);return j;
  })();
  datosEnCurso.set(url,p);const quitar=()=>datosEnCurso.delete(url);p.then(quitar,quitar);return p;
 }
@@ -110,17 +122,11 @@ function chapterText(chapter,edition){
   const url=API+'/surah/'+chapter+'/'+edition;
   if(!chapterRequests.has(url)){
     const request=(async()=>{
-      const cache=await window.caches?.open('interquran-chapter-text-v1').catch(()=>null);
-      const cached=await cache?.match(url).catch(()=>null);
-      if(cached){
-        try{
-          const data=await cached.json();
-          if(Array.isArray(data.ayahs))return data;
-        }catch(e){}
-      }
+      const cached=await cacheLeer('interquran-chapter-text-v1',url);
+      if(Array.isArray(cached?.ayahs))return cached;
       const data=await get(url);
       if(!Array.isArray(data.ayahs))throw new Error('Texto de la sura no disponible');
-      await cache?.put(url,new Response(JSON.stringify(data))).catch(()=>{});
+      cacheGuardar('interquran-chapter-text-v1',url,data);
       return data;
     })();
     chapterRequests.set(url,request);
@@ -163,9 +169,16 @@ async function construirSura(n,request=null,{rapido=false,fresco=false,informe=n
 }
 // Sura ya armada guardada en el dispositivo: al reabrir la app se muestra al instante, sin «Cargando versículos…».
 const claveSura=n=>'/sura/'+n+'/'+state.trans+'/'+state.reciter;
-async function leerSuraGuardada(n){if(!window.caches){motivoSura='este navegador no permite guardarla';return null}try{const c=await caches.open('interquran-suras-v1'),h=await c.match(claveSura(n));if(!h){motivoSura='todavía no guardada en este dispositivo';return null}const txt=await h.text(),d=JSON.parse(txt);return Array.isArray(d.verses)&&d.verses.length?{...d,txt}:null}catch(e){motivoSura='error al leerla: '+(e?.name||e);return null}}
-let motivoSura='';const VERSION_LECTOR='2026-12-17c';
-async function guardarSura(n,b){if(!b?.verses?.length)return;try{const c=await caches.open('interquran-suras-v1');await c.put(claveSura(n),new Response(JSON.stringify({verses:b.verses,audio:b.audio,st:b.st,completa:!!b.completa})));localStorage.removeItem('qerror-guardar')}catch(e){try{localStorage.setItem('qerror-guardar',String(e?.name||e))}catch(x){}}}
+async function leerSuraGuardada(n){
+ if(!window.caches){motivoSura='este navegador no permite guardarla';return null}
+ if(almacen.lento){motivoSura=almacen.ultimoProblema;return null}
+ const fuera={},txt=await conTope((async()=>{const c=await caches.open('interquran-suras-v1'),h=await c.match(claveSura(n));return h?await h.text():null})(),2500,fuera);
+ if(txt===fuera){almacen.lento=true;almacen.ultimoProblema=motivoSura='la caché del navegador no respondió en 2,5 s';return null}
+ if(!txt){motivoSura='todavía no guardada en este dispositivo';return null}
+ try{const d=JSON.parse(txt);return Array.isArray(d.verses)&&d.verses.length?{...d,txt}:null}catch(e){motivoSura='copia dañada';return null}
+}
+let motivoSura='';const VERSION_LECTOR='2026-12-17d';
+async function guardarSura(n,b){if(!b?.verses?.length)return;const ok=await cacheGuardar('interquran-suras-v1',claveSura(n),{verses:b.verses,audio:b.audio,st:b.st,completa:!!b.completa});try{if(ok)localStorage.removeItem('qerror-guardar');else localStorage.setItem('qerror-guardar',almacen.ultimoProblema||'no se pudo guardar')}catch(x){}}
 async function abrirSura(n,first=0,restore=false){stop();const request=++chapterRequest;state.chapter=n;state.i=first;state.verses=[];state.audio=[];state.timings={};state.timedAudio={};if(!restore&&history.state?.reader!==true)history.pushState({reader:true,n,first},'');view(true);$('chapterName').textContent=chapterLabel(n);
  const mostrar=()=>{render();syncReaderPersonal();setPos(first,false);if(state.i)$('v'+state.i)?.scrollIntoView({block:'center'});watchReading();if(!FIXED_GLOSSES[n])translateGlosses(state.chapter);loadWordTimings(n)};
  // Comprobación silenciosa en segundo plano (glosas corregidas, o completar lo que faltó): sólo si algo cambió se actualiza, sin mover la vista ni cortar el audio.
@@ -176,14 +189,16 @@ async function abrirSura(n,first=0,restore=false){stop();const request=++chapter
   await guardarSura(n,b);if(request!==chapterRequest||state.playing)return;
   const y=scrollY;state.verses=b.verses;state.audio=b.audio;if(b.st)$('status').textContent=b.st;render();syncReaderPersonal();setPos(state.i,false);scrollTo(0,y);if(!FIXED_GLOSSES[n])translateGlosses(state.chapter);
  },espera);
- const guardada=await leerSuraGuardada(n);if(request!==chapterRequest)return false;
- if(guardada){state.verses=guardada.verses;state.audio=guardada.audio||[];if(guardada.st)$('status').textContent=guardada.st;mostrar();comprobar(guardada.txt,guardada.completa?2500:800);return true}
- $('verses').innerHTML='<p class="muted">Cargando versículos…</p><div id="diagCarga" class="muted" style="font-size:13px;line-height:1.6;margin-top:10px"></div>';
+ $('verses').innerHTML='';   // el aviso sólo aparece si la espera es perceptible (con la sura guardada no llega a verse)
+ const avisoCarga=setTimeout(()=>{if(request===chapterRequest&&!$('verses').firstElementChild)$('verses').innerHTML='<p class="muted">Cargando versículos…</p><div id="diagCarga" class="muted" style="font-size:13px;line-height:1.6;margin-top:10px"></div>'},300);
  // Si tarda, se muestra qué se está esperando (para poder encontrar la causa en cada dispositivo).
  const pasos=new Map(),t0=performance.now();let errG='';try{errG=localStorage.getItem('qerror-guardar')||''}catch(e){}
+ pasos.set('Sura guardada en el dispositivo',{e:'…'});
  const pintarDiag=()=>{const d=$('diagCarga');if(!d||request!==chapterRequest)return;if(performance.now()-t0<2000)return;d.innerHTML=[...pasos].map(([k,v])=>esc(v.e+' '+k+(v.ms!=null?' · '+(v.ms/1000).toFixed(1)+' s':' · '+((performance.now()-t0)/1000).toFixed(0)+' s…'))).join('<br>')+'<br>'+esc('Copia en el dispositivo: '+motivoSura+(errG?' (último error al guardar: '+errG+')':'')+' · red: '+(navigator.connection?.effectiveType||'?')+(navigator.onLine===false?' sin conexión':'')+' · versión '+VERSION_LECTOR)};
- const relojDiag=setInterval(()=>{if(request!==chapterRequest||!$('diagCarga'))return clearInterval(relojDiag);pintarDiag()},500);
- const b=await construirSura(n,request,{rapido:true,informe:(k,e,ms)=>{pasos.set(k,{e,ms});pintarDiag()}});clearInterval(relojDiag);if(request!==chapterRequest)return false;if(!b){$('verses').innerHTML='<p class="error">No se pudo obtener el texto árabe.</p>';return}
+ const relojDiag=setInterval(()=>{if(request!==chapterRequest)return clearInterval(relojDiag);pintarDiag()},500);
+ const guardada=await leerSuraGuardada(n);pasos.set('Sura guardada en el dispositivo',{e:guardada?'✓':'—',ms:performance.now()-t0});if(request!==chapterRequest)return false;
+ if(guardada){state.verses=guardada.verses;state.audio=guardada.audio||[];if(guardada.st)$('status').textContent=guardada.st;clearInterval(relojDiag);clearTimeout(avisoCarga);mostrar();comprobar(guardada.txt,guardada.completa?2500:800);return true}
+ pintarDiag();const b=await construirSura(n,request,{rapido:true,informe:(k,e,ms)=>{pasos.set(k,{e,ms});pintarDiag()}});clearInterval(relojDiag);clearTimeout(avisoCarga);if(request!==chapterRequest)return false;if(!b){$('verses').innerHTML='<p class="error">No se pudo obtener el texto árabe.</p>';return}
  state.verses=b.verses;state.audio=b.audio;if(b.st)$('status').textContent=b.st;mostrar();await guardarSura(n,b);if(!b.completa)comprobar(JSON.stringify({verses:b.verses,audio:b.audio,st:b.st,completa:false}),800);return true}
 
 
@@ -191,10 +206,9 @@ async function abrirSura(n,first=0,restore=false){stop();const request=++chapter
 const FIXED_GLOSSES={1:'al-fatiha',2:'al-baqarah',3:'al-imran',4:'an-nisa',5:'al-maida',6:'al-anam',7:'al-araf',8:'al-anfal',9:'at-tawba',10:'yunus',11:'hud',12:'yusuf',13:'ar-rad',14:'ibrahim',15:'al-hijr',16:'an-nahl',17:'al-isra',18:'al-kahf',19:'maryam',20:'ta-ha',21:'al-anbiya',22:'al-hajj',23:'al-muminun',24:'an-nur',25:'al-furqan',26:'ash-shuara',27:'an-naml',28:'al-qasas',29:'al-ankabut',30:'ar-rum',31:'luqman',32:'as-sajda',33:'al-ahzab',34:'saba',35:'fatir',36:'ya-sin',37:'as-saffat',38:'sad',39:'az-zumar',40:'ghafir',41:'fussilat',42:'ash-shura',43:'az-zukhruf',44:'ad-dukhan',45:'al-jathiya',46:'al-ahqaf',47:'muhammad',48:'al-fath',49:'al-hujurat',50:'qaf',51:'adh-dhariyat',52:'at-tur',53:'an-najm',54:'al-qamar',55:'ar-rahman',56:'al-waqia',57:'al-hadid',58:'al-mujadila',59:'al-hashr',60:'al-mumtahana',61:'as-saff',62:'al-jumua',63:'al-munafiqun',64:'at-taghabun',65:'at-talaq',66:'at-tahrim',67:'al-mulk',68:'al-qalam',69:'al-haqqa',70:'al-maarij',71:'nuh',72:'al-jinn',73:'al-muzzammil',74:'al-muddaththir',75:'al-qiyama',76:'al-insan',77:'al-mursalat',78:'an-naba',79:'an-naziat',80:'abasa',81:'at-takwir',82:'al-infitar',83:'al-mutaffifin',84:'al-inshiqaq',85:'al-buruj',86:'at-tariq',87:'al-ala',88:'al-ghashiya',89:'al-fajr',90:'al-balad',91:'ash-shams',92:'al-layl',93:'ad-duha',94:'ash-sharh',95:'at-tin',96:'al-alaq',97:'al-qadr',98:'al-bayyina',99:'az-zalzala',100:'al-adiyat',101:'al-qaria',102:'at-takathur',103:'al-asr',104:'al-humaza',105:'al-fil',106:'quraysh',107:'al-maun',108:'al-kawthar',109:'al-kafirun',110:'an-nasr',111:'al-masad',112:'al-ikhlas',113:'al-falaq',114:'an-nas'};
 // Glosas: con «fresco» se piden a la red (y se guardan); sin él, se usan las guardadas en el dispositivo si las hay.
 async function glosaJson(url,fresco){
- const c=await window.caches?.open('interquran-glosas-v1').catch(()=>null);
- if(!fresco){const h=await c?.match(url).catch(()=>null);if(h)try{return await h.json()}catch(e){}}
- try{const r=await fetch(url,conLimite(20000));if(!r.ok)throw new Error('Archivo no disponible: '+url);const j=await r.json();await c?.put(url,new Response(JSON.stringify(j))).catch(()=>{});return j}
- catch(e){const h=await c?.match(url).catch(()=>null);if(h)return h.json();throw e}
+ if(!fresco){const h=await cacheLeer('interquran-glosas-v1',url);if(h)return h}
+ try{const r=await fetch(url,conLimite(20000));if(!r.ok)throw new Error('Archivo no disponible: '+url);const j=await r.json();cacheGuardar('interquran-glosas-v1',url,j);return j}
+ catch(e){const h=await cacheLeer('interquran-glosas-v1',url);if(h)return h;throw e}
 }
 async function applyFixedGlosses(chapter,request=chapterRequest,verses=state.verses,fresco=false){
  const dir=FIXED_GLOSSES[chapter];if(!dir)return;
