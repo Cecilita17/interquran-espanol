@@ -18,3 +18,11 @@
 #play.sonando .play-pausa{display:inline-block}
 .save.active .ui-icon,.library-heart .ui-icon{fill:currentColor}
 .library-actions .ui-icon,.library-tabs .ui-icon{width:18px;height:18px}
+.numero-aleya{
+  display:inline-grid;place-items:center;align-self:flex-start;
+  min-width:1.85em;height:1.85em;padding-inline:.22em;border:1px solid currentColor;
+  border-radius:50%;color:#e8c982;font:600 22px/1 Amiri,serif;
+  margin-block:.45em;vertical-align:middle;unicode-bidi:isolate
+}
+.library-ar .numero-aleya{margin-inline-start:.35em}
+@media(prefers-color-scheme:light){.numero-aleya{color:#805909}}

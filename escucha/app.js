@@ -157,6 +157,7 @@ function pintarAleya(d) {
   datosActual = d;
   const guardadas = palabrasGuardadas();
   $('palabras').innerHTML = d.palabras.map((w, i) => `<div class="pal${guardadas[claveGuardada(sura, d.aleya, i + 1)] ? ' guardada' : ''}" data-i="${i}" role="button" tabindex="0" aria-pressed="${!!guardadas[claveGuardada(sura, d.aleya, i + 1)]}" title="Toca para guardar la palabra"><span class="ar" lang="ar" dir="rtl">${esc(w.ar)}</span><span class="tr">${esc(w.tr || '')}</span><span class="es">${esc(w.es && w.es !== '—' ? w.es : '')}</span></div>`).join('');
+  $('palabras').insertAdjacentHTML('beforeend',numeroAleya(d.aleya));
   $('traduccion').textContent = d.traduccion || (prefs.traduccion ? 'Traducción no disponible.' : '');
   $('panelPalabras').scrollTop = 0;
   pintarSubtitulo();
