@@ -48,3 +48,5 @@
   #notas textarea{background:#fffdf6;color:#17382e}
   #notas .sub{color:#496158}
 }
+
+.library-audio-error{flex-basis:100%;padding-bottom:6px}

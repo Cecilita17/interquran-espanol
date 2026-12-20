@@ -29,6 +29,68 @@ function libraryAction(action, key, label, extra=''){
   return '<button type="button" data-action="'+action+'" data-key="'+esc(key)+'" '+extra+'>'+label+'</button>';
 }
 const noteDate=new Intl.DateTimeFormat('es',{dateStyle:'medium',timeStyle:'short'});
+let favoritePlayback = null;
+
+function stopFavoriteAudio(){
+  const current=favoritePlayback;
+  favoritePlayback=null;
+  current?.request.abort();
+  current?.audio.pause();
+}
+addEventListener('pagehide',stopFavoriteAudio);
+
+function updateFavoriteAudio(current,status){
+  if(favoritePlayback!==current)return;
+  current.status=status;
+  renderLibrary();
+}
+
+async function listenToFavorite(key){
+  let current=favoritePlayback;
+  if(current?.key===key&&current.status==='playing'){
+    current.audio.pause();
+    updateFavoriteAudio(current,'paused');
+    return;
+  }
+  if(current?.key!==key||current.status==='error'){
+    stopFavoriteAudio();
+    current={key,audio:new Audio(),request:new AbortController(),status:'loading'};
+    favoritePlayback=current;
+    const media=current.audio;
+    media.addEventListener('ended',()=>updateFavoriteAudio(current,'ready'));
+    media.addEventListener('error',()=>updateFavoriteAudio(current,'error'));
+    updateFavoriteAudio(current,'loading');
+    try{
+      const url=API+'/ayah/'+key+'/'+state.reciter;
+      const response=await fetch(url,{signal:current.request.signal});
+      if(!response.ok)throw new Error('Audio no disponible');
+      const result=await response.json();
+      if(favoritePlayback!==current)return;
+      if(!result.data?.audio)throw new Error('Audio no disponible');
+      media.src=result.data.audio;
+    }catch(e){
+      updateFavoriteAudio(current,'error');
+      return;
+    }
+  }else if(current.status==='loading')return;
+  try{
+    updateFavoriteAudio(current,'loading');
+    await current.audio.play();
+    if(favoritePlayback!==current){current.audio.pause();return;}
+    updateFavoriteAudio(current,current.audio.ended?'ready':'playing');
+  }catch(e){
+    updateFavoriteAudio(current,e.name==='NotAllowedError'?'ready':'error');
+  }
+}
+
+function favoriteAudioButton(key){
+  const status=favoritePlayback?.key===key?favoritePlayback.status:null;
+  const label={playing:'Pausar',paused:'Continuar audio',loading:'Cargando audio…',error:'Reintentar audio'}[status]||'Escuchar';
+  const icon=status==='playing'?'pause':'play';
+  return libraryAction('listen',key,'<svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/icons/ui.svg#'+icon+'"/></svg> '+label,status==='loading'?'aria-busy="true"':'')+
+    (status==='error'?'<span class="library-audio-error error" role="status">Audio no disponible.</span>':'');
+}
+
 function renderLibrary(){
   const notes=library.tab==='notes', query=normSearch(library.query), list=$('libraryResults');
   const focus=list.contains(document.activeElement)?document.activeElement.dataset:null;
@@ -56,7 +118,7 @@ function renderLibrary(){
       libraryAction('remove',key,'<svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/icons/ui.svg#heart"/></svg>','class="library-heart" aria-label="Quitar '+key+' de favoritas"')+'</div>'+
       (ar?'<p class="library-ar" lang="ar" dir="rtl">'+esc(ar)+'</p>':'<p class="library-meta">'+(payload?'Texto árabe no disponible.':'Cargando texto…')+'</p>')+
       (es?'<p class="library-translation" lang="es">'+esc(es)+'</p>':payload?'<p class="library-meta">Traducción seleccionada no disponible.</p>':'')+
-      '<div class="library-actions">'+libraryAction('open',key,'<svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/icons/ui.svg#book"/></svg> Ir a la aleya')+libraryAction('listen',key,'<svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/icons/ui.svg#headphones"/></svg> Escuchar')+'</div></article>';
+      '<div class="library-actions">'+libraryAction('open',key,'<svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/icons/ui.svg#book"/></svg> Ir a la aleya')+favoriteAudioButton(key)+'</div></article>';
     const expanded=library.expanded.has(key), long=note.t.length>240||note.t.split('\n').length>5;
     const preview=long&&!expanded?note.t.split('\n').slice(0,5).join('\n').slice(0,240):note.t;
     const date=new Date(Number(note.u));
@@ -72,6 +134,7 @@ function renderLibrary(){
   if(focus)Array.from(list.querySelectorAll('button')).find(b=>b.dataset.action===focus.action&&b.dataset.key===focus.key)?.focus({preventScroll:true});
 }
 function selectLibraryTab(tab){
+  if(tab!=='favorites')stopFavoriteAudio();
   library.tab=tab;library.query='';$('librarySearch').value='';
   if(tab==='favorites')loadLibraryFavorites();
   renderLibrary();
@@ -115,22 +178,21 @@ $('libraryResults').onclick=async e=>{
   const b=e.target.closest('[data-action]');
   if(!b)return;
   const {action,key}=b.dataset, [n,v]=key.split(':').map(Number);
-  if(action==='remove')toggleFavorite(key);
+  if(action==='remove'){
+    if(favoritePlayback?.key===key)stopFavoriteAudio();
+    toggleFavorite(key);
+  }
   if(action==='edit')abrirNotas(key);
   if(action==='delete'&&confirm('¿Eliminar esta nota?'))guardarNota(key,'');
   if(action==='expand'){
     if(library.expanded.has(key))library.expanded.delete(key);else library.expanded.add(key);
     renderLibrary();
   }
-  if(action==='open'||action==='listen'){
-    const ready=await openChapter(n,v?v-1:0);
-    if(ready&&action==='listen'){
-      if(state.audio[state.i])play(true);
-      else $('verses').insertAdjacentHTML('afterbegin','<p class="error" role="status">Audio de la aleya no disponible.</p>');
-    }
-  }
+  if(action==='open')await openChapter(n,v?v-1:0);
+  if(action==='listen')await listenToFavorite(key);
 };
 datosPersonales.alCambiar(()=>{
+  if(favoritePlayback&&!state.saved.includes(favoritePlayback.key))stopFavoriteAudio();
   if(!$('personalLibrary').classList.contains('hide')&&library.tab==='favorites')loadLibraryFavorites();
   syncLibrary();
 });
