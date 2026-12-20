@@ -43,6 +43,29 @@
 @media (prefers-color-scheme: light){#notas .hoja{background:#fffdf5;color:#1d2b24;border-color:#b8913a}#notas h3,#notas .lista b{color:#1f6b4f}#notas textarea{background:#fff;border-color:#d9d6b8}#notas .lista button{border-color:#d9d6b8}}
 
 #verses .ayah{content-visibility:auto;contain-intrinsic-size:auto 640px}
+
+#versePickerToggle{display:grid;justify-items:center;gap:2px;min-width:57px;min-height:44px;padding:3px 9px;border:1px solid transparent;border-radius:16px;background:#ffffff12;color:inherit;font-variant-numeric:tabular-nums}
+#versePickerToggle svg{width:12px;height:12px}
+#versePickerToggle[aria-expanded=true]{border-color:var(--picker-border);background:var(--picker-chip)}
+#player{--picker-bg:#0d3025;--picker-border:#527263;--picker-ink:#f5edde;--picker-muted:#abc5b6;--picker-chip:#214739;--picker-gold:#e8c982}
+#versePicker{position:absolute;inset-inline:8px;bottom:calc(100% + 9px);max-height:55vh;overflow:auto;padding:15px;border:1px solid var(--picker-border);border-radius:22px;background:var(--picker-bg);color:var(--picker-ink);box-shadow:0 6px 20px #0003}
+.verse-picker-head{display:flex;justify-content:space-between;align-items:flex-start;gap:12px}
+.verse-picker-head h2{margin:0;font-size:19px}
+#versePickerSura{margin:4px 0 12px;color:var(--picker-muted);font-size:13px}
+#versePickerClose{display:grid;place-items:center;width:40px;height:40px;border-radius:50%;background:var(--picker-chip);color:inherit;flex:none}
+#versePickerClose .ui-icon{width:17px;height:17px}
+#versePickerForm{display:grid;grid-template-columns:1fr auto;gap:6px 8px}
+#versePickerForm label{grid-column:1/-1;margin:0;color:var(--picker-muted)}
+#versePickerNumber{min-width:0;min-height:44px;padding:8px 10px;border:1px solid var(--picker-border);border-radius:12px;background:transparent;color:inherit;font:inherit;font-size:16px}
+#versePickerGo,.verse-picker-near [aria-current=true]{background:var(--picker-gold);color:#17382b;font-weight:700}
+#versePickerGo{min-width:56px;border-radius:12px;padding:0 14px}
+.verse-picker-near{display:grid;grid-auto-columns:minmax(0,1fr);grid-auto-flow:column;gap:5px;margin-top:10px}
+.verse-picker-near button{min-height:44px;padding:0 3px;border:1px solid var(--picker-border);border-radius:12px;background:transparent;color:inherit;font-variant-numeric:tabular-nums}
+#versePickerToggle:focus-visible,#versePicker :focus-visible{outline:2px solid currentColor;outline-offset:2px}
+@media(prefers-color-scheme:light){
+  #player{--picker-bg:#fffdf5;--picker-border:#b5bf9c;--picker-ink:#1d382d;--picker-muted:#466052;--picker-chip:#e4eddf}
+  #versePickerToggle{background:#e4eddf}
+}
 </style><link rel="stylesheet" href="/biblioteca.css"><link rel="stylesheet" href="/modos.css"><script src="/datos-personales.js"></script></head><body><main><header id="appHeader"><div class="logo"><img src="/icons/marca.png" width="46" height="46" alt=""><span>Inter<span class="logo-q">Q</span>uran <b>Español</b></span></div><button class="round" id="home" aria-label="Buscar sura"></button></header>
 <nav id="libraryNav" class="library-nav" aria-label="Secciones">
   <button type="button" class="pill" id="navQuran" aria-current="page">Corán</button>
@@ -73,7 +96,20 @@
   <button type="button" class="hide" id="libraryRetry">Reintentar la carga de aleyas</button>
   <div id="libraryResults" role="tabpanel" aria-labelledby="libraryFavoritesTab"></div>
 </section>
-<section id="reader" class="hide"><div id="readerToolbar"><div class="head"><button class="round" id="back" aria-label="Volver"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/icons/ui.svg#back"/></svg></button><h2 id="chapterName">Sura</h2><span style="display:flex;gap:8px"><button class="round" id="notasSura" aria-label="Notas de esta sura" title="Notas de la sura"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/icons/ui.svg#note"/></svg></button><button class="round" id="gear" aria-label="Configuración"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/icons/ui.svg#gear"/></svg></button></span></div><nav class="modo-pasaje" aria-label="Modo de lectura"><span aria-current="page"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/icons/ui.svg#book"/></svg> Lectura</span><a id="immersive" href="/escucha.html"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/icons/ui.svg#headphones"/></svg> Inmersivo</a></nav></div><div id="settings" class="card hide settings-float"><div class="controls"><div class="wide"><label>RECITADOR</label><select id="reciter"><option value="ar.alafasy">Mishary Rashid Alafasy</option><option value="ar.shuraym">Saud Ash-Shuraym</option></select></div><div class="wide"><label>REPETICIONES POR ALEYA</label><div class="options"><button class="pill" data-repeat="1">1 vez</button><button class="pill" data-repeat="2">2 veces</button><button class="pill" data-repeat="3">3 veces</button></div></div><div class="wide"><label>TRADUCCIÓN DE LA ALEYA</label><select id="trans"><option value="es.cortes">Español · Julio Cortés</option><option value="es.garcia">Español · Muhammad Isa García</option></select></div><div class="wide"><label>VOZ DE LA TRADUCCIÓN</label><select id="voice"><option value="es-ES-ElviraNeural">Elvira · España (mujer)</option><option value="es-ES-AlvaroNeural">Álvaro · España (hombre)</option><option value="es-MX-DaliaNeural">Dalia · México (mujer)</option><option value="es-MX-JorgeNeural">Jorge · México (hombre)</option><option value="es-AR-ElenaNeural">Elena · Argentina (mujer)</option><option value="es-AR-TomasNeural">Tomás · Argentina (hombre)</option><option value="device">Voz del dispositivo</option></select></div><div class="wide"><label class="checkbox"><input id="spanish" type="checkbox" checked> Primero escuchar la traducción en español</label></div><div><label>VELOCIDAD</label><select id="speed"><option value="0.85">0,85×</option><option value="1" selected>1×</option><option value="1.15">1,15×</option></select></div><div><label>PAUSA</label><select id="pause"><option value="0">Sin pausa</option><option value="1000" selected>1 segundo</option><option value="2500">2,5 segundos</option></select></div></div><div class="status" id="status">Traducción → recitación → siguiente aleya</div></div><div id="verses">Cargando…</div><p class="notice">Fuentes: Al Quran Cloud (traducciones de Julio Cortés y Muhammad Isa García) y Quran.com. La traducción palabra por palabra depende de la disponibilidad de la fuente. La transliteración española es aproximada. La voz española depende del dispositivo.</p></section></main><div class="player hide" id="player"><button class="link" id="prev" aria-label="Aleya anterior"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/icons/ui.svg#previous"/></svg></button><span id="counter">1:1</span><button class="play" id="play" aria-label="Reproducir"><svg class="ui-icon play-triangulo" aria-hidden="true" focusable="false"><use href="/icons/ui.svg#play"/></svg><svg class="ui-icon play-pausa" aria-hidden="true" focusable="false"><use href="/icons/ui.svg#pause"/></svg></button><button class="link" id="next" aria-label="Aleya siguiente"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/icons/ui.svg#next"/></svg></button><button class="link" id="stop" aria-label="Detener"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/icons/ui.svg#stop"/></svg></button></div><script>
+<section id="reader" class="hide"><div id="readerToolbar"><div class="head"><button class="round" id="back" aria-label="Volver"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/icons/ui.svg#back"/></svg></button><h2 id="chapterName">Sura</h2><span style="display:flex;gap:8px"><button class="round" id="notasSura" aria-label="Notas de esta sura" title="Notas de la sura"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/icons/ui.svg#note"/></svg></button><button class="round" id="gear" aria-label="Configuración"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/icons/ui.svg#gear"/></svg></button></span></div><nav class="modo-pasaje" aria-label="Modo de lectura"><span aria-current="page"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/icons/ui.svg#book"/></svg> Lectura</span><a id="immersive" href="/escucha.html"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/icons/ui.svg#headphones"/></svg> Inmersivo</a></nav></div><div id="settings" class="card hide settings-float"><div class="controls"><div class="wide"><label>RECITADOR</label><select id="reciter"><option value="ar.alafasy">Mishary Rashid Alafasy</option><option value="ar.shuraym">Saud Ash-Shuraym</option></select></div><div class="wide"><label>REPETICIONES POR ALEYA</label><div class="options"><button class="pill" data-repeat="1">1 vez</button><button class="pill" data-repeat="2">2 veces</button><button class="pill" data-repeat="3">3 veces</button></div></div><div class="wide"><label>TRADUCCIÓN DE LA ALEYA</label><select id="trans"><option value="es.cortes">Español · Julio Cortés</option><option value="es.garcia">Español · Muhammad Isa García</option></select></div><div class="wide"><label>VOZ DE LA TRADUCCIÓN</label><select id="voice"><option value="es-ES-ElviraNeural">Elvira · España (mujer)</option><option value="es-ES-AlvaroNeural">Álvaro · España (hombre)</option><option value="es-MX-DaliaNeural">Dalia · México (mujer)</option><option value="es-MX-JorgeNeural">Jorge · México (hombre)</option><option value="es-AR-ElenaNeural">Elena · Argentina (mujer)</option><option value="es-AR-TomasNeural">Tomás · Argentina (hombre)</option><option value="device">Voz del dispositivo</option></select></div><div class="wide"><label class="checkbox"><input id="spanish" type="checkbox" checked> Primero escuchar la traducción en español</label></div><div><label>VELOCIDAD</label><select id="speed"><option value="0.85">0,85×</option><option value="1" selected>1×</option><option value="1.15">1,15×</option></select></div><div><label>PAUSA</label><select id="pause"><option value="0">Sin pausa</option><option value="1000" selected>1 segundo</option><option value="2500">2,5 segundos</option></select></div></div><div class="status" id="status">Traducción → recitación → siguiente aleya</div></div><div id="verses">Cargando…</div><p class="notice">Fuentes: Al Quran Cloud (traducciones de Julio Cortés y Muhammad Isa García) y Quran.com. La traducción palabra por palabra depende de la disponibilidad de la fuente. La transliteración española es aproximada. La voz española depende del dispositivo.</p></section></main><div class="player hide" id="player"><button class="link" id="prev" aria-label="Aleya anterior"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/icons/ui.svg#previous"/></svg></button><button type="button" id="versePickerToggle" aria-label="Ir a una aleya" aria-haspopup="dialog" aria-expanded="false" aria-controls="versePicker"><svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m2.5 7.5 3.5-3 3.5 3"/></svg><span id="counter">1:1</span></button><button class="play" id="play" aria-label="Reproducir"><svg class="ui-icon play-triangulo" aria-hidden="true" focusable="false"><use href="/icons/ui.svg#play"/></svg><svg class="ui-icon play-pausa" aria-hidden="true" focusable="false"><use href="/icons/ui.svg#pause"/></svg></button><button class="link" id="next" aria-label="Aleya siguiente"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/icons/ui.svg#next"/></svg></button><button class="link" id="stop" aria-label="Detener"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/icons/ui.svg#stop"/></svg></button>
+  <section id="versePicker" class="hide" role="dialog" aria-labelledby="versePickerTitle">
+    <div class="verse-picker-head">
+      <div><h2 id="versePickerTitle">Ir a una aleya</h2><p id="versePickerSura"></p></div>
+      <button type="button" id="versePickerClose" aria-label="Cerrar selector"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/icons/ui.svg#close"/></svg></button>
+    </div>
+    <form id="versePickerForm">
+      <label for="versePickerNumber">Número de aleya</label>
+      <input type="number" id="versePickerNumber" inputmode="numeric" min="1" step="1" required>
+      <button type="submit" id="versePickerGo">Ir</button>
+    </form>
+    <div id="versePickerNear" class="verse-picker-near" role="group" aria-label="Aleyas cercanas"></div>
+  </section>
+</div><script>
 const $=id=>document.getElementById(id),API='https://api.alquran.cloud/v1',QDC='https://api.qurancdn.com/api/qdc',state={chapters:[],chapter:1,verses:[],audio:[],i:0,playing:false,token:0,track:null,timings:{},timedAudio:{},highlightTimer:null,repeat:+(localStorage.getItem('repeat')||3),reciter:localStorage.getItem('reciter')||'ar.alafasy',voice:(()=>{try{const v=localStorage.getItem('qvoice');return v&&/^(device|es-(ES|MX|AR)-\w+Neural)$/.test(v)?v:'es-ES-ElviraNeural'}catch(e){return'es-ES-ElviraNeural'}})(),trans:(()=>{try{let t=localStorage.getItem('qtrans');return t==='es.garcia'?t:'es.cortes'}catch(e){return'es.cortes'}})(),saved:[]};
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;','\'':'&#39;'}[c])),strip=s=>{let d=document.createElement('div');d.innerHTML=s||'';return d.textContent};
 function trES(s){return String(s||'').replace(/[āĀ]/g,'a').replace(/[īĪ]/g,'i').replace(/[ūŪ]/g,'u').replace(/ḥ/g,'h').replace(/ṣ/g,'s').replace(/ḍ/g,'d').replace(/ṭ/g,'t').replace(/ẓ/g,'z').replace(/[ʿʾʻ‘’]/g,"'").replace(/kh/gi,'j').replace(/sh/gi,'sh').replace(/gh/gi,'g').replace(/th/gi,'z').replace(/dh/gi,'d').replace(/-/g,'·')}
@@ -145,7 +181,7 @@ function pintarPlay(sonando){
   $('play').setAttribute('aria-label',sonando?'Pausar':'Reproducir');
 }
 function stop(){state.token++;state.playing=false;state.track?.pause();state.track=null;clearInterval(state.highlightTimer);state.highlightTimer=null;document.querySelectorAll('.active-word').forEach(e=>e.classList.remove('active-word'));window.speechSynthesis?.cancel();pintarPlay(false)}
-const LUPA='<svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/icons/ui.svg#search"/></svg>';function homeIcon(read){const h=$('home');h.innerHTML=read?'<svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/icons/ui.svg#home"/></svg>':LUPA;h.setAttribute('aria-label',read?'Volver a la lista de suras':'Buscar sura')}function view(read){window.stopFavoriteAudio?.();$('appHeader').classList.toggle('hide',read);homeIcon(read);$('home').classList.remove('hide');$('personalLibrary').classList.add('hide');$('libraryNav').classList.toggle('hide',read);$('navLibrary').removeAttribute('aria-current');$('navQuran').setAttribute('aria-current','page');$('library').classList.toggle('hide',read);$('reader').classList.toggle('hide',!read);$('player').classList.toggle('hide',!read);scrollTo(0,0)}
+const LUPA='<svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/icons/ui.svg#search"/></svg>';function homeIcon(read){const h=$('home');h.innerHTML=read?'<svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/icons/ui.svg#home"/></svg>':LUPA;h.setAttribute('aria-label',read?'Volver a la lista de suras':'Buscar sura')}function view(read){closeVersePicker(false);window.stopFavoriteAudio?.();$('appHeader').classList.toggle('hide',read);homeIcon(read);$('home').classList.remove('hide');$('personalLibrary').classList.add('hide');$('libraryNav').classList.toggle('hide',read);$('navLibrary').removeAttribute('aria-current');$('navQuran').setAttribute('aria-current','page');$('library').classList.toggle('hide',read);$('reader').classList.toggle('hide',!read);$('player').classList.toggle('hide',!read);scrollTo(0,0)}
 // Significado del nombre de cada sura en español.
 const SURA_ES={1:"La Apertura",2:"La Vaca",3:"La Familia de Imran",4:"Las Mujeres",5:"La Mesa Servida",6:"El Ganado",7:"Las Alturas",8:"El Botín",9:"El Arrepentimiento",10:"Jonás",11:"Hud",12:"José",13:"El Trueno",14:"Abraham",15:"Al-Hiyr (La Roca)",16:"Las Abejas",17:"El Viaje Nocturno",18:"La Caverna",19:"María",20:"Ta-Ha",21:"Los Profetas",22:"La Peregrinación",23:"Los Creyentes",24:"La Luz",25:"El Criterio",26:"Los Poetas",27:"Las Hormigas",28:"El Relato",29:"La Araña",30:"Los Bizantinos",31:"Luqman",32:"La Prosternación",33:"Los Coaligados",34:"Saba",35:"El Creador",36:"Ya-Sin",37:"Los Dispuestos en Filas",38:"Sad",39:"Los Grupos",40:"El Perdonador",41:"Explicadas en Detalle",42:"La Consulta",43:"Los Adornos de Oro",44:"El Humo",45:"La Arrodillada",46:"Las Dunas",47:"Muhammad",48:"La Victoria",49:"Las Habitaciones",50:"Qaf",51:"Los Vientos que Dispersan",52:"El Monte",53:"La Estrella",54:"La Luna",55:"El Compasivo",56:"El Suceso",57:"El Hierro",58:"La Disputa",59:"La Reunión",60:"La Examinada",61:"Las Filas",62:"El Viernes",63:"Los Hipócritas",64:"La Pérdida Mutua",65:"El Divorcio",66:"La Prohibición",67:"La Soberanía",68:"La Pluma",69:"La Verdad Inevitable",70:"Las Vías de Ascenso",71:"Noé",72:"Los Genios",73:"El Envuelto",74:"El Cubierto con el Manto",75:"La Resurrección",76:"El Ser Humano",77:"Las Enviadas",78:"La Noticia",79:"Las que Arrancan",80:"Frunció el Ceño",81:"El Plegamiento",82:"La Hendidura",83:"Los Defraudadores",84:"El Resquebrajamiento",85:"Las Constelaciones",86:"El Astro Nocturno",87:"El Altísimo",88:"La Envolvente",89:"El Alba",90:"La Ciudad",91:"El Sol",92:"La Noche",93:"La Mañana Luminosa",94:"La Expansión",95:"La Higuera",96:"El Coágulo",97:"El Decreto",98:"La Prueba Clara",99:"El Terremoto",100:"Los Corceles",101:"La Calamidad",102:"La Rivalidad",103:"El Tiempo",104:"El Difamador",105:"El Elefante",106:"Quraish",107:"La Ayuda Mínima",108:"La Abundancia",109:"Los Incrédulos",110:"El Auxilio",111:"Las Fibras",112:"La Sinceridad",113:"El Amanecer",114:"Los Hombres"};
 async function chapters(){try{state.chapters=await datoCacheado(API+'/surah');$('surahs').innerHTML=state.chapters.map(c=>'<button class="card surah" data-ch="'+c.number+'"><span class="number">'+c.number+'</span><span><b>'+esc(c.englishName)+'</b><br><span class="muted">'+esc(SURA_ES[c.number]||c.englishNameTranslation)+' · '+c.numberOfAyahs+' aleyas</span><span class="read" data-read="'+c.number+'"></span></span><span class="title-ar" lang="ar">'+esc(c.name)+'</span></button>').join('');document.querySelectorAll('[data-ch]').forEach(b=>b.onclick=()=>openChapter(+b.dataset.ch,savedPositions()[b.dataset.ch]||0));updateReadCounts()}catch(e){$('surahs').innerHTML='<p class="error">No se pudo cargar el índice. Verificá Internet.</p>'}}
@@ -348,6 +384,54 @@ addEventListener('keydown',e=>{
 });
 function watchReading(){watchSeen();state.readObserver?.disconnect();if(!window.IntersectionObserver)return;const chapter=state.chapter;state.readObserver=new IntersectionObserver(entries=>{if(!state.followReadingScroll||state.playing||state.chapter!==chapter||$('reader').classList.contains('hide'))return;for(const e of entries)if(e.isIntersecting){const i=+e.target.id.slice(1);savePos(chapter,i);$('immersive').href='/escucha.html?s='+chapter+'&a='+(i+1)}},{rootMargin:'-45% 0px -45% 0px'});document.querySelectorAll('.ayah').forEach(a=>state.readObserver.observe(a))}
 function setPos(i,scroll=true){state.followReadingScroll=false;state.i=Math.max(0,Math.min(i,state.verses.length-1));$('counter').textContent=state.chapter+':'+(state.i+1);savePos(state.chapter,state.i);$('immersive').href=enlaceInmersivo();document.querySelectorAll('.ayah').forEach((v,j)=>v.classList.toggle('current',j===state.i));if(scroll)$('v'+state.i)?.scrollIntoView({behavior:'smooth',block:'center'})}
+function closeVersePicker(restoreFocus=true){
+  if($('versePicker').classList.contains('hide'))return;
+  $('versePicker').classList.add('hide');
+  $('versePickerToggle').setAttribute('aria-expanded','false');
+  if(restoreFocus)$('versePickerToggle').focus({preventScroll:true});
+}
+function jumpToVerse(number){
+  if(!Number.isInteger(number)||number<1||number>state.verses.length)return;
+  closeVersePicker();
+  stop();
+  setPos(number-1);
+}
+$('versePickerToggle').onclick=()=>{
+  if(!$('versePicker').classList.contains('hide')){closeVersePicker();return;}
+  const total=state.verses.length;
+  if(!total)return;
+  const now=state.i+1;
+  $('versePickerSura').textContent=$('chapterName').textContent+' · '+total+(total===1?' aleya':' aleyas');
+  const input=$('versePickerNumber');
+  input.max=total;
+  input.value=now;
+  const first=Math.max(1,Math.min(now-2,total-4));
+  const near=$('versePickerNear');
+  near.replaceChildren();
+  for(let number=first;number<=Math.min(total,first+4);number++){
+    const button=document.createElement('button');
+    button.type='button';
+    button.textContent=number;
+    button.setAttribute('aria-label','Ir a la aleya '+number);
+    if(number===now)button.setAttribute('aria-current','true');
+    button.onclick=()=>jumpToVerse(number);
+    near.append(button);
+  }
+  $('versePicker').classList.remove('hide');
+  $('versePickerToggle').setAttribute('aria-expanded','true');
+  $('versePickerClose').focus({preventScroll:true});
+};
+$('versePickerClose').onclick=()=>closeVersePicker();
+$('versePickerForm').onsubmit=event=>{
+  event.preventDefault();
+  jumpToVerse($('versePickerNumber').valueAsNumber);
+};
+$('versePicker').addEventListener('keydown',event=>{
+  if(event.key==='Escape'){event.preventDefault();closeVersePicker();}
+});
+document.addEventListener('click',event=>{
+  if(!event.target.closest('#versePicker,#versePickerToggle'))closeVersePicker(false);
+});
 function ttsUrl(i){return '/api/tts?s='+state.chapter+'&a='+(i+1)+'&t='+(state.trans==='es.garcia'?'garcia':'cortes')+'&v='+encodeURIComponent(state.voice)}
 function talkOnline(i,token){return new Promise(done=>{if(token!==state.token)return done(true);const a=new Audio(ttsUrl(i));state.track=a;let end=false;const fin=r=>{if(end)return;end=true;done(r)};a.onended=()=>fin(true);a.onpause=()=>{if(a.ended||token!==state.token)fin(true)};a.onerror=()=>fin(false);a.play().then(()=>{if(i+1<state.verses.length)fetch(ttsUrl(i+1)).catch(()=>{})}).catch(()=>fin(false))})}
 async function speakTranslation(i,token){const text=state.verses[i].es;if(state.voice!=='device'){const ok=await talkOnline(i,token);if(ok||token!==state.token)return;$('status').textContent='Voz en línea no disponible; usando la voz del dispositivo'}await talk(text,token)}
